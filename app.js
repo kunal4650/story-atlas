@@ -293,12 +293,81 @@
     }
   }
 
+  const NORMAL_MAX_BOUNDS = [
+    [-80, -180],
+    [82, 180],
+  ];
+  const ROUTE_MAX_BOUNDS = [
+    [-80, -240],
+    [82, 420],
+  ];
+  const PHONE_OPENING_CENTER = [20, 30];
+  const PHONE_OPENING_ZOOM = 2;
+
+  function mercatorYFraction(lat) {
+    const clamped = Math.max(-85.0511, Math.min(85.0511, lat));
+    const rad = (clamped * Math.PI) / 180;
+    return (1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2;
+  }
+
+  const NORMAL_LAT_FRACTION =
+    mercatorYFraction(NORMAL_MAX_BOUNDS[0][0]) - mercatorYFraction(NORMAL_MAX_BOUNDS[1][0]);
+
+  /**
+   * Compute minimum zoom so a single world copy fills the map height (and width
+   * without sideways repetition) with no empty bands above, below, or beside it.
+   */
+  function computeNormalMinZoom(map) {
+    const size = map.getSize();
+    const minForHeight =
+      size.y > 0 ? Math.log2(size.y / (256 * NORMAL_LAT_FRACTION)) : 1;
+    const minForWidth = size.x > 0 ? Math.log2(size.x / 256) : 1;
+    return Math.min(4, Math.ceil(Math.max(minForHeight, minForWidth) * 4) / 4);
+  }
+
+  function applyMapBoundsMode(routeMode) {
+    const map = state.map;
+    if (!map) return;
+
+    if (routeMode) {
+      map.options.maxBoundsViscosity = 0.7;
+      map.setMaxBounds(ROUTE_MAX_BOUNDS);
+      map.setMinZoom(0);
+    } else {
+      map.options.maxBoundsViscosity = 1.0;
+      map.setMaxBounds(NORMAL_MAX_BOUNDS);
+      map.setMinZoom(computeNormalMinZoom(map));
+    }
+
+    if (state.rasterLayer) {
+      state.rasterLayer.options.noWrap = !routeMode;
+      if (typeof state.rasterLayer.redraw === "function") {
+        state.rasterLayer.redraw();
+      }
+    }
+  }
+
+  function normalizeLng(lng) {
+    return ((((lng + 180) % 360) + 360) % 360) - 180;
+  }
+
+  function setPhoneOpeningView() {
+    if (!state.map) return;
+    const minZ = computeNormalMinZoom(state.map);
+    state.map.setMinZoom(minZ);
+    state.map.setView(PHONE_OPENING_CENTER, Math.max(PHONE_OPENING_ZOOM, minZ), {
+      animate: false,
+    });
+  }
+
   function addRasterFallback(map) {
     // OpenStreetMap DE renders blue sea and light land without a grayscale filter.
-    L.tileLayer("https://tile.openstreetmap.de/{z}/{x}/{y}.png", {
+    state.rasterLayer = L.tileLayer("https://tile.openstreetmap.de/{z}/{x}/{y}.png", {
       attribution:
         '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
       maxZoom: 18,
+      noWrap: !state.routeVisible,
+      bounds: state.routeVisible ? undefined : NORMAL_MAX_BOUNDS,
     }).addTo(map);
   }
 
@@ -310,10 +379,14 @@
         const rawStyle = await res.json();
         const customStyle = restylePositronForAtlas(rawStyle);
 
+        // Keep renderWorldCopies: true so MapLibre's 1.2x padded camera never
+        // clamps separately from Leaflet (Leaflet maxBounds + minZoom prevent
+        // repeating worlds and empty bands in normal browsing).
         const glLayer = L.maplibreGL({
           style: customStyle,
           preserveDrawingBuffer: true,
           fadeDuration: 0,
+          renderWorldCopies: true,
           attribution:
             '&copy; <a href="https://openfreemap.org/">OpenFreeMap</a> &copy; <a href="https://www.openmaptiles.org/">OpenMapTiles</a> &middot; Data from <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
         }).addTo(map);
@@ -329,15 +402,12 @@
   function initMap() {
     const map = L.map("map", {
       zoomControl: true,
-      minZoom: 0,
+      minZoom: 1,
       maxZoom: 18,
       zoomSnap: 0.25,
       worldCopyJump: false,
-      maxBounds: [
-        [-80, -240],
-        [82, 420],
-      ],
-      maxBoundsViscosity: 0.7,
+      maxBounds: NORMAL_MAX_BOUNDS,
+      maxBoundsViscosity: 1.0,
     });
 
     // Dedicated panes: route lines sit under book pins; stop numbers sit above book pins.
@@ -353,6 +423,16 @@
     map.on("click", () => {
       if (state.selectedBookIndex !== -1) {
         closePanel();
+      }
+    });
+
+    map.on("resize", () => {
+      if (!state.routeVisible) {
+        const minZ = computeNormalMinZoom(map);
+        map.setMinZoom(minZ);
+        if (map.getZoom() < minZ) {
+          map.setZoom(minZ, { animate: false });
+        }
       }
     });
 
@@ -372,7 +452,12 @@
 
     map.addLayer(state.clusterGroup);
     state.map = map;
-    map.setView([22, 12], 2);
+    applyMapBoundsMode(false);
+    if (window.innerWidth < DESKTOP_BREAKPOINT) {
+      setPhoneOpeningView();
+    } else {
+      map.setView([22, 12], Math.max(2, computeNormalMinZoom(map)), { animate: false });
+    }
 
     buildRouteLayer();
     initBasemap(map);
@@ -473,6 +558,8 @@
       }
       closeAllTooltips();
 
+      applyMapBoundsMode(true);
+
       if (legend) legend.hidden = false;
       if (!state.map.hasLayer(state.routeLayer)) {
         state.routeLayer.addTo(state.map);
@@ -497,6 +584,20 @@
       if (state.map.hasLayer(state.routeLayer)) {
         state.map.removeLayer(state.routeLayer);
       }
+
+      const center = state.map.getCenter();
+      applyMapBoundsMode(false);
+      const targetZoom = Math.max(state.map.getZoom(), computeNormalMinZoom(state.map));
+      state.map.setView(
+        [center.lat, normalizeLng(center.lng)],
+        targetZoom,
+        { animate: false }
+      );
+      state.map.panInsideBounds(NORMAL_MAX_BOUNDS, { animate: false });
+      if (state.clusterGroup && typeof state.clusterGroup.refreshClusters === "function") {
+        state.clusterGroup.refreshClusters();
+      }
+      syncMapSize();
     }
   }
 
@@ -682,11 +783,15 @@
     }
 
     if (options.fit && bounds.length > 0 && !state.routeVisible) {
-      state.map.fitBounds(bounds, {
-        paddingTopLeft: [36, 48],
-        paddingBottomRight: [36, 56],
-        maxZoom: 5,
-      });
+      if (!isFiltered && window.innerWidth < DESKTOP_BREAKPOINT) {
+        setPhoneOpeningView();
+      } else {
+        state.map.fitBounds(bounds, {
+          paddingTopLeft: [36, 48],
+          paddingBottomRight: [36, 56],
+          maxZoom: 5,
+        });
+      }
     }
   }
 
