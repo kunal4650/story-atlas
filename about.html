@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>About — The Story Atlas</title>
+  <meta name="description" content="About The Story Atlas, pin types, location precision, route notes, and how to add books to books.json.">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 22 30'%3E%3Cpath d='M2 1.5H20V28L11 21.5L2 28V1.5Z' fill='%231D4E89' stroke='%23111111' stroke-width='2'/%3E%3C/svg%3E">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;0,7..72,700;1,7..72,400&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body class="about-page">
+  <header class="masthead">
+    <div class="masthead-brand">
+      <a class="masthead-home" href="index.html">
+        <span class="masthead-mark" aria-hidden="true">
+          <svg width="13" height="18" viewBox="0 0 22 30" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M2 1.5H20V28L11 21.5L2 28V1.5Z" fill="#1D4E89" stroke="#111111" stroke-width="1.9" stroke-linejoin="miter"/>
+            <line x1="6.5" y1="8" x2="15.5" y2="8" stroke="#FFFFFF" stroke-width="1.6"/>
+            <line x1="6.5" y1="12.5" x2="13" y2="12.5" stroke="#FFFFFF" stroke-width="1.6"/>
+          </svg>
+        </span>
+        <span class="masthead-title">The Story Atlas</span>
+      </a>
+    </div>
+
+    <nav class="masthead-nav" aria-label="Primary">
+      <a class="nav-link" href="index.html">Map</a>
+      <a
+        class="nav-link"
+        href="https://forms.gle/US8uhXsda46FHmXi7"
+        target="_blank"
+        rel="noopener noreferrer"
+      >Suggest a book</a>
+      <a class="nav-link is-current" href="about.html" aria-current="page">About</a>
+    </nav>
+  </header>
+
+  <main class="about-main">
+    <article class="about-article">
+      <h1><span>About</span></h1>
+
+      <p>
+        The Story Atlas maps the settings of novels, novellas, and short stories worldwide.
+        Every entry is loaded directly from <code>books.json</code>, so the site stays static,
+        lightweight, and ready for GitHub Pages.
+      </p>
+
+      <h2>Reading the map</h2>
+      <ul class="about-key-list">
+        <li>
+          <span class="about-pin-sample" aria-hidden="true">
+            <svg width="18" height="25" viewBox="0 0 22 30" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <path d="M2 1.5H20V28L11 21.5L2 28V1.5Z" fill="#1D4E89" stroke="#111111" stroke-width="1.8" stroke-linejoin="miter"/>
+              <line x1="6.5" y1="8" x2="15.5" y2="8" stroke="#FFFFFF" stroke-width="1.6"/>
+              <line x1="6.5" y1="12.5" x2="13" y2="12.5" stroke="#FFFFFF" stroke-width="1.6"/>
+            </svg>
+          </span>
+          <span><strong>Novel</strong> — sea-blue swallowtail bookmark ribbon.</span>
+        </li>
+        <li>
+          <span class="about-pin-sample" aria-hidden="true">
+            <svg width="16" height="22" viewBox="0 0 19 26" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <path d="M2 1.5H17V24L2 18V1.5Z" fill="#111111" stroke="#111111" stroke-width="1.6" stroke-linejoin="miter"/>
+              <path d="M5 4.5H14V19.6L5 16V4.5Z" fill="none" stroke="#FFFFFF" stroke-width="1.2"/>
+              <rect x="8.1" y="8.6" width="2.8" height="2.8" fill="#FFFFFF"/>
+            </svg>
+          </span>
+          <span><strong>Novella</strong> — black diagonal-cut bookmark ribbon.</span>
+        </li>
+        <li>
+          <span class="about-pin-sample" aria-hidden="true">
+            <svg width="18" height="19" viewBox="0 0 22 23" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <path d="M2 2H20V21L15.5 16.5H2V2Z" fill="#FFE14D" stroke="#111111" stroke-width="1.8" stroke-linejoin="miter"/>
+              <line x1="6" y1="7.5" x2="16" y2="7.5" stroke="#111111" stroke-width="1.6"/>
+              <line x1="6" y1="11.5" x2="12.5" y2="11.5" stroke="#111111" stroke-width="1.6"/>
+            </svg>
+          </span>
+          <span><strong>Short story</strong> — yellow folded page tab.</span>
+        </li>
+        <li>
+          <span class="about-pin-sample" aria-hidden="true">
+            <svg width="18" height="25" viewBox="0 0 22 30" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <path d="M2 1.5H20V28L11 21.5L2 28V1.5Z" fill="#1D4E89" stroke="#111111" stroke-width="1.8" stroke-dasharray="2.5 1.8" stroke-linejoin="miter"/>
+              <line x1="6.5" y1="8" x2="15.5" y2="8" stroke="#FFFFFF" stroke-width="1.6"/>
+              <line x1="6.5" y1="12.5" x2="13" y2="12.5" stroke="#FFFFFF" stroke-width="1.6"/>
+            </svg>
+          </span>
+          <span><strong>Dashed outline</strong> — fictional location placed near its region or inspiration.</span>
+        </li>
+      </ul>
+
+      <h2>Location precision and verification</h2>
+      <p>
+        Each book carries one of three precision labels: <em>Exact location</em>,
+        <em>Approximate location</em>, or <em>Fictional location</em>. Entries start marked
+        <strong>Unverified</strong> at the top of the panel until checked.
+      </p>
+
+      <h2>Around the World in Eighty Days route</h2>
+      <p>
+        The optional route overlay traces Jules Verne’s 1872 itinerary through London, Suez,
+        Bombay, Calcutta, Hong Kong, Yokohama, San Francisco, New York, and back to London.
+        The segments are approximate lines between cities, not historical shipping lanes or rail tracks.
+      </p>
+
+      <h2>Adding a book</h2>
+      <p>
+        Add an object to the JSON array in <code>books.json</code> with these fields.
+        Leave <code>myNote</code> blank to hide the note section in the book panel.
+        Readers can also send suggestions through the
+        <a href="https://forms.gle/US8uhXsda46FHmXi7" target="_blank" rel="noopener noreferrer">Suggest a book</a> form.
+      </p>
+      <pre class="code-block"><code>{
+  "title": "",
+  "author": "",
+  "year": 1900,
+  "type": "novel",
+  "language": "",
+  "continent": "",
+  "place": "",
+  "lat": 0,
+  "lng": 0,
+  "precision": "approximate",
+  "description": "",
+  "verified": false,
+  "myNote": ""
+}</code></pre>
+
+      <h2>Credits</h2>
+      <ul class="about-credits">
+        <li>Map data: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors, served via <a href="https://openfreemap.org/" target="_blank" rel="noopener noreferrer">OpenFreeMap</a> and <a href="https://openmaptiles.org/" target="_blank" rel="noopener noreferrer">OpenMapTiles</a>.</li>
+        <li>Mapping libraries: <a href="https://leafletjs.com/" target="_blank" rel="noopener noreferrer">Leaflet</a>, <a href="https://github.com/Leaflet/Leaflet.markercluster" target="_blank" rel="noopener noreferrer">Leaflet.markercluster</a>, and <a href="https://maplibre.org/" target="_blank" rel="noopener noreferrer">MapLibre GL</a>.</li>
+        <li>Typefaces: <em>Literata</em> and <em>Atkinson Hyperlegible</em> via Google Fonts.</li>
+      </ul>
+
+      <p class="about-back">
+        <a class="pager-btn" href="index.html">Back to map</a>
+      </p>
+    </article>
+  </main>
+</body>
+</html>

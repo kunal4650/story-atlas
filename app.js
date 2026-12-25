@@ -1,0 +1,997 @@
+(function () {
+  "use strict";
+
+  const DESKTOP_BREAKPOINT = 768;
+  const OPENFREEMAP_STYLE_URL = "https://tiles.openfreemap.org/styles/positron";
+
+  // Around the World in Eighty Days (Jules Verne, 1872)
+  // Unwrapped eastward longitudes past 180° so Yokohama -> San Francisco crosses the Pacific.
+  const EIGHTY_DAYS_ROUTE = [
+    { name: "London", label: "1. London (start)", lat: 51.5074, lng: -0.1278, stop: "1", endpoint: true },
+    { name: "Suez", label: "2. Suez", lat: 29.9668, lng: 32.5498, stop: "2" },
+    { name: "Bombay", label: "3. Bombay", lat: 19.076, lng: 72.8777, stop: "3" },
+    { name: "Calcutta", label: "4. Calcutta", lat: 22.5726, lng: 88.3639, stop: "4" },
+    { name: "Hong Kong", label: "5. Hong Kong", lat: 22.3193, lng: 114.1694, stop: "5" },
+    { name: "Yokohama", label: "6. Yokohama", lat: 35.4437, lng: 139.638, stop: "6" },
+    { name: "San Francisco", label: "7. San Francisco", lat: 37.7749, lng: 237.5806, stop: "7" },
+    { name: "New York", label: "8. New York", lat: 40.7128, lng: 285.994, stop: "8" },
+    { name: "London", label: "9. London (finish)", lat: 51.5074, lng: 359.8722, stop: "9", endpoint: true },
+  ];
+
+  const YEAR_BUCKETS = [
+    { id: "before-1800", label: "Before 1800", test: (y) => y < 1800 },
+    { id: "1800-1899", label: "1800–1899", test: (y) => y >= 1800 && y <= 1899 },
+    { id: "1900-1949", label: "1900–1949", test: (y) => y >= 1900 && y <= 1949 },
+    { id: "1950-1999", label: "1950–1999", test: (y) => y >= 1950 && y <= 1999 },
+    { id: "2000-plus", label: "2000 and later", test: (y) => y >= 2000 },
+  ];
+
+  const state = {
+    books: [],
+    filteredIndices: [],
+    markersByBookIndex: [],
+    selectedBookIndex: -1,
+    clusterGroup: null,
+    routeLayer: null,
+    routeVisible: false,
+    map: null,
+    filters: {
+      query: "",
+      type: "",
+      continent: "",
+      language: "",
+      year: "",
+    },
+  };
+
+  function normalizeType(rawType) {
+    const t = String(rawType || "").trim().toLowerCase();
+    if (t === "novel" || t === "novella" || t === "short story") {
+      return t;
+    }
+    return "other";
+  }
+
+  function toSentenceCase(value) {
+    const str = String(value || "").trim();
+    if (!str) return "—";
+    return str.charAt(0).toUpperCase() + str.slice(1);
+  }
+
+  function formatPrecisionSentence(rawPrecision) {
+    const p = String(rawPrecision || "").trim().toLowerCase();
+    if (p === "exact") return "Exact location";
+    if (p === "approximate") return "Approximate location";
+    if (p === "fictional") return "Fictional location";
+    if (!p) return "Approximate location";
+    return `${toSentenceCase(p)} location`;
+  }
+
+  function escapeHtml(value) {
+    return String(value ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  /**
+   * Bookmark-ribbon SVGs, distinct per type and scaled up cleanly.
+   */
+  function getBookmarkSvg(type, size = "pin", precision = "approximate") {
+    const normalized = normalizeType(type);
+    const isFictional = String(precision || "").toLowerCase() === "fictional";
+    const dash = size === "pin" && isFictional ? ' stroke-dasharray="2.8 2"' : "";
+
+    if (normalized === "novel") {
+      const dims = size === "mini" ? 'width="12" height="16"' : 'width="26" height="36"';
+      return (
+        `<svg ${dims} viewBox="0 0 22 30" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">` +
+        `<path d="M2 1.5H20V28L11 21.5L2 28V1.5Z" fill="#1D4E89" stroke="#111111" stroke-width="1.8" stroke-linejoin="miter"${dash}/>` +
+        `<line x1="6.5" y1="8" x2="15.5" y2="8" stroke="#FFFFFF" stroke-width="1.6"/>` +
+        `<line x1="6.5" y1="12.5" x2="13" y2="12.5" stroke="#FFFFFF" stroke-width="1.6"/>` +
+        `</svg>`
+      );
+    }
+
+    if (normalized === "novella") {
+      const dims = size === "mini" ? 'width="11" height="15"' : 'width="23" height="32"';
+      return (
+        `<svg ${dims} viewBox="0 0 19 26" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">` +
+        `<path d="M2 1.5H17V24L2 18V1.5Z" fill="#111111" stroke="#111111" stroke-width="1.6" stroke-linejoin="miter"${dash}/>` +
+        `<path d="M5 4.5H14V19.6L5 16V4.5Z" fill="none" stroke="#FFFFFF" stroke-width="1.2"/>` +
+        `<rect x="8.1" y="8.6" width="2.8" height="2.8" fill="#FFFFFF"/>` +
+        `</svg>`
+      );
+    }
+
+    if (normalized === "short story") {
+      const dims = size === "mini" ? 'width="13" height="14"' : 'width="26" height="27"';
+      return (
+        `<svg ${dims} viewBox="0 0 22 23" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">` +
+        `<path d="M2 2H20V21L15.5 16.5H2V2Z" fill="#FFE14D" stroke="#111111" stroke-width="1.8" stroke-linejoin="miter"${dash}/>` +
+        `<line x1="6" y1="7.5" x2="16" y2="7.5" stroke="#111111" stroke-width="1.6"/>` +
+        `<line x1="6" y1="11.5" x2="12.5" y2="11.5" stroke="#111111" stroke-width="1.6"/>` +
+        `</svg>`
+      );
+    }
+
+    const dims = size === "mini" ? 'width="12" height="15"' : 'width="24" height="31"';
+    return (
+      `<svg ${dims} viewBox="0 0 20 26" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">` +
+      `<path d="M2 1.5H18V24L10 19L2 24V1.5Z" fill="#FFFFFF" stroke="#111111" stroke-width="1.8" stroke-linejoin="miter"${dash}/>` +
+      `<circle cx="10" cy="10" r="2.2" fill="#111111"/>` +
+      `</svg>`
+    );
+  }
+
+  /**
+   * Every bookmark pin guarantees at least a 44×44px clickable/tappable area.
+   */
+  function createPinIcon(book, isSelected) {
+    const type = normalizeType(book.type);
+    const sizes = {
+      novel: { icon: [44, 46], anchor: [22, 42] },
+      novella: { icon: [44, 44], anchor: [22, 39] },
+      "short story": { icon: [44, 44], anchor: [22, 36] },
+      other: { icon: [44, 44], anchor: [22, 39] },
+    };
+    const spec = sizes[type] || sizes.other;
+    const selectedClass = isSelected ? " is-selected" : "";
+
+    return L.divIcon({
+      className: "bookmark-div-icon",
+      html:
+        `<div class="bookmark-pin${selectedClass}" data-type="${escapeHtml(type)}">` +
+        `<span class="bookmark-svg-wrap">${getBookmarkSvg(type, "pin", book.precision)}</span>` +
+        `</div>`,
+      iconSize: spec.icon,
+      iconAnchor: spec.anchor,
+    });
+  }
+
+  function createClusterIcon(cluster) {
+    const count = cluster.getChildCount();
+    let tierClass = "cluster-stamp--small";
+    let size = 44;
+
+    if (count >= 10) {
+      tierClass = "cluster-stamp--large";
+      size = 48;
+    } else if (count >= 5) {
+      tierClass = "cluster-stamp--medium";
+      size = 46;
+    }
+
+    return L.divIcon({
+      className: "cluster-div-icon",
+      html: `<div class="cluster-stamp ${tierClass}" aria-label="${count} books in this cluster">${count}</div>`,
+      iconSize: [size, size],
+      iconAnchor: [size / 2, size / 2],
+    });
+  }
+
+  function populateStaticIcons() {
+    const brandMark = document.querySelector(".masthead-mark");
+    if (brandMark) {
+      brandMark.innerHTML = getBookmarkSvg("novel", "mini");
+    }
+    document.querySelectorAll(".key-icon[data-type]").forEach((el) => {
+      el.innerHTML = getBookmarkSvg(el.getAttribute("data-type"), "mini");
+    });
+  }
+
+  /**
+   * Customize OpenFreeMap's Positron vector style into our annotated paperback palette:
+   * clearly blue sea, crisp white land, ink hairlines, and sea-blue ocean labels.
+   */
+  function restylePositronForAtlas(styleJson) {
+    const style = JSON.parse(JSON.stringify(styleJson));
+    if (!Array.isArray(style.layers)) return style;
+
+    style.layers.forEach((layer) => {
+      const id = layer.id || "";
+      const paint = (layer.paint = layer.paint || {});
+
+      if (id === "background") {
+        paint["background-color"] = "#FFFFFF";
+      } else if (id === "water") {
+        paint["fill-color"] = "#B2D2EA";
+        paint["fill-outline-color"] = "#6E9FC4";
+      } else if (id === "waterway") {
+        paint["line-color"] = "#95BDD9";
+      } else if (
+        id === "park" ||
+        id === "landcover_wood" ||
+        id === "landcover_ice_shelf" ||
+        id === "landcover_glacier"
+      ) {
+        paint["fill-color"] = "#F7F7F5";
+      } else if (id === "landuse_residential" || id === "building") {
+        paint["fill-color"] = "#F1F1EE";
+      } else if (id === "boundary_2") {
+        paint["line-color"] = "#667078";
+        paint["line-opacity"] = 0.85;
+      } else if (id === "boundary_3" || id === "boundary_disputed") {
+        paint["line-color"] = "#B9BFC4";
+      } else if (id.startsWith("highway_")) {
+        if (layer.type === "line") {
+          paint["line-color"] = id.includes("casing") ? "#DCDCD7" : "#EBEBE7";
+        }
+      } else if (id.startsWith("railway")) {
+        if (layer.type === "line") {
+          paint["line-color"] = "#D5D5D0";
+        }
+      } else if (id.startsWith("water_name") || id === "waterway_line_label") {
+        paint["text-color"] = "#1D4E89";
+        paint["text-halo-color"] = "#EBF4FB";
+        paint["text-halo-width"] = 1.2;
+      } else if (id.startsWith("label_country")) {
+        paint["text-color"] = "#111111";
+        paint["text-halo-color"] = "#FFFFFF";
+        paint["text-halo-width"] = 1.4;
+      } else if (
+        id === "label_city_capital" ||
+        id === "label_city" ||
+        id === "label_town" ||
+        id === "label_village" ||
+        id === "label_state"
+      ) {
+        paint["text-color"] = "#2C2C2C";
+        paint["text-halo-color"] = "#FFFFFF";
+        paint["text-halo-width"] = 1.2;
+      }
+
+      // Show map labels in English only (suppress stacked bilingual non-Latin text).
+      if (
+        layer.type === "symbol" &&
+        layer.layout &&
+        "text-field" in layer.layout &&
+        !id.includes("shield")
+      ) {
+        layer.layout["text-field"] = [
+          "coalesce",
+          ["get", "name:en"],
+          ["get", "name_en"],
+          ["get", "name:latin"],
+          ["get", "name"],
+        ];
+      }
+    });
+
+    return style;
+  }
+
+  function isTouchOrNarrow() {
+    return (
+      window.innerWidth < DESKTOP_BREAKPOINT ||
+      Boolean(window.matchMedia && window.matchMedia("(hover: none)").matches)
+    );
+  }
+
+  function closeAllTooltips() {
+    state.markersByBookIndex.forEach((m) => {
+      if (m && typeof m.closeTooltip === "function") m.closeTooltip();
+    });
+    if (state.routeLayer && typeof state.routeLayer.eachLayer === "function") {
+      state.routeLayer.eachLayer((l) => {
+        if (l && typeof l.closeTooltip === "function") l.closeTooltip();
+      });
+    }
+  }
+
+  function hasWebGL() {
+    try {
+      const canvas = document.createElement("canvas");
+      return Boolean(
+        window.WebGLRenderingContext &&
+          (canvas.getContext("webgl") || canvas.getContext("experimental-webgl"))
+      );
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function addRasterFallback(map) {
+    // OpenStreetMap DE renders blue sea and light land without a grayscale filter.
+    L.tileLayer("https://tile.openstreetmap.de/{z}/{x}/{y}.png", {
+      attribution:
+        '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+      maxZoom: 18,
+    }).addTo(map);
+  }
+
+  async function initBasemap(map) {
+    if (typeof L.maplibreGL === "function" && hasWebGL()) {
+      try {
+        const res = await fetch(OPENFREEMAP_STYLE_URL);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const rawStyle = await res.json();
+        const customStyle = restylePositronForAtlas(rawStyle);
+
+        const glLayer = L.maplibreGL({
+          style: customStyle,
+          preserveDrawingBuffer: true,
+          fadeDuration: 0,
+          attribution:
+            '&copy; <a href="https://openfreemap.org/">OpenFreeMap</a> &copy; <a href="https://www.openmaptiles.org/">OpenMapTiles</a> &middot; Data from <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+        }).addTo(map);
+        state.glMap = typeof glLayer.getMaplibreMap === "function" ? glLayer.getMaplibreMap() : null;
+        return;
+      } catch (_) {
+        // Fall through to free raster OpenStreetMap tiles
+      }
+    }
+    addRasterFallback(map);
+  }
+
+  function initMap() {
+    const map = L.map("map", {
+      zoomControl: true,
+      minZoom: 0,
+      maxZoom: 18,
+      zoomSnap: 0.25,
+      worldCopyJump: false,
+      maxBounds: [
+        [-80, -240],
+        [82, 420],
+      ],
+      maxBoundsViscosity: 0.7,
+    });
+
+    // Dedicated panes: route lines sit under book pins; stop numbers sit above book pins.
+    const routeLinePane = map.createPane("routeLinePane");
+    routeLinePane.style.zIndex = 380;
+    const routeBadgePane = map.createPane("routeBadgePane");
+    routeBadgePane.style.zIndex = 650;
+    const tooltipPane = map.getPane("tooltipPane");
+    if (tooltipPane) tooltipPane.style.zIndex = 680;
+
+    map.attributionControl.setPrefix('<a href="https://leafletjs.com/">Leaflet</a>');
+
+    map.on("click", () => {
+      if (state.selectedBookIndex !== -1) {
+        closePanel();
+      }
+    });
+
+    state.clusterGroup = L.markerClusterGroup({
+      showCoverageOnHover: false,
+      spiderfyOnMaxZoom: true,
+      zoomToBoundsOnClick: true,
+      maxClusterRadius: 44,
+      iconCreateFunction: createClusterIcon,
+      spiderLegPolylineOptions: {
+        weight: 1.25,
+        color: "#111111",
+        dashArray: "3 3",
+        opacity: 1,
+      },
+    });
+
+    map.addLayer(state.clusterGroup);
+    state.map = map;
+    map.setView([22, 12], 2);
+
+    buildRouteLayer();
+    initBasemap(map);
+  }
+
+  /**
+   * Build Around the World in Eighty Days (Verne, 1872) approximate city-to-city route.
+   * Stops 1–9 run continuously eastward from London around the Pacific back to London.
+   */
+  function buildRouteLayer() {
+    const layer = L.featureGroup();
+    const latLngs = EIGHTY_DAYS_ROUTE.map((s) => [s.lat, s.lng]);
+
+    L.polyline(latLngs, {
+      pane: "routeLinePane",
+      color: "#FFFFFF",
+      weight: 6,
+      opacity: 0.92,
+      interactive: false,
+    }).addTo(layer);
+
+    L.polyline(latLngs, {
+      pane: "routeLinePane",
+      color: "#1D4E89",
+      weight: 3,
+      dashArray: "7 6",
+      opacity: 1,
+      interactive: false,
+    }).addTo(layer);
+
+    EIGHTY_DAYS_ROUTE.forEach((stop) => {
+      const marker = L.marker([stop.lat, stop.lng], {
+        pane: "routeBadgePane",
+        zIndexOffset: 2000,
+        icon: L.divIcon({
+          className: "route-stop-div-icon",
+          html: `<div class="route-stop-badge${stop.endpoint ? " is-endpoint" : ""}">${escapeHtml(stop.stop)}</div>`,
+          iconSize: [24, 24],
+          iconAnchor: [12, 12],
+        }),
+      });
+
+      marker.bindTooltip(
+        `<span class="atlas-tooltip-title">${escapeHtml(stop.label)}</span>` +
+          `<span class="atlas-tooltip-meta">Approximate route stop</span>`,
+        {
+          className: "atlas-tooltip",
+          direction: "top",
+          offset: [0, -14],
+          opacity: 1,
+        }
+      );
+
+      marker.on("tooltipopen", () => {
+        if (isTouchOrNarrow()) marker.closeTooltip();
+      });
+
+      marker.addTo(layer);
+    });
+
+    state.routeLayer = layer;
+    populateRouteStopsList();
+  }
+
+  function populateRouteStopsList() {
+    const list = document.getElementById("route-stops-list");
+    if (!list) return;
+    list.innerHTML = "";
+
+    EIGHTY_DAYS_ROUTE.forEach((stop) => {
+      const li = document.createElement("li");
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "route-stop-chip";
+      btn.textContent = `${stop.stop}. ${stop.name}`;
+      btn.addEventListener("click", () => {
+        if (!state.map) return;
+        state.map.setView([stop.lat, stop.lng], 4, { animate: true, duration: 0.4 });
+      });
+      li.appendChild(btn);
+      list.appendChild(li);
+    });
+  }
+
+  function setRouteVisible(visible) {
+    state.routeVisible = visible;
+    const btn = document.getElementById("route-btn");
+    const legend = document.getElementById("route-legend");
+
+    if (btn) btn.setAttribute("aria-pressed", String(visible));
+
+    if (!state.map || !state.routeLayer) return;
+
+    if (visible) {
+      // Always close the book panel before framing the entire route.
+      if (state.selectedBookIndex !== -1) {
+        closePanel();
+      }
+      closeAllTooltips();
+
+      if (legend) legend.hidden = false;
+      if (!state.map.hasLayer(state.routeLayer)) {
+        state.routeLayer.addTo(state.map);
+      }
+
+      syncMapSize();
+
+      const routeBounds = L.latLngBounds(
+        EIGHTY_DAYS_ROUTE.map((s) => [s.lat, s.lng])
+      );
+      const legendHeight = legend ? legend.offsetHeight : 96;
+      const bottomPad = legendHeight + (window.innerWidth < DESKTOP_BREAKPOINT ? 66 : 64);
+
+      state.map.fitBounds(routeBounds, {
+        paddingTopLeft: [28, 36],
+        paddingBottomRight: [28, bottomPad],
+        animate: false,
+      });
+      syncMapSize();
+    } else {
+      if (legend) legend.hidden = true;
+      if (state.map.hasLayer(state.routeLayer)) {
+        state.map.removeLayer(state.routeLayer);
+      }
+    }
+  }
+
+  function populateFilterOptions() {
+    const types = new Set();
+    const continents = new Set();
+    const languages = new Set();
+    const years = [];
+
+    state.books.forEach((book) => {
+      if (book.type) types.add(String(book.type).trim());
+      if (book.continent) continents.add(String(book.continent).trim());
+      if (book.language) languages.add(String(book.language).trim());
+      const y = Number(book.year);
+      if (Number.isFinite(y)) years.push(y);
+    });
+
+    fillSelect(
+      "filter-type",
+      "All types",
+      Array.from(types).sort((a, b) => a.localeCompare(b)),
+      (v) => ({ value: v, label: toSentenceCase(v) })
+    );
+
+    fillSelect(
+      "filter-continent",
+      "All continents",
+      Array.from(continents).sort((a, b) => a.localeCompare(b)),
+      (v) => ({ value: v, label: v })
+    );
+
+    fillSelect(
+      "filter-language",
+      "All languages",
+      Array.from(languages).sort((a, b) => a.localeCompare(b)),
+      (v) => ({ value: v, label: v })
+    );
+
+    const activeBuckets = YEAR_BUCKETS.filter((b) => years.some((y) => b.test(y)));
+    fillSelect("filter-year", "All years", activeBuckets, (b) => ({
+      value: b.id,
+      label: b.label,
+    }));
+  }
+
+  function fillSelect(id, defaultLabel, items, mapFn) {
+    const select = document.getElementById(id);
+    if (!select) return;
+    select.innerHTML = "";
+
+    const defaultOpt = document.createElement("option");
+    defaultOpt.value = "";
+    defaultOpt.textContent = defaultLabel;
+    select.appendChild(defaultOpt);
+
+    items.forEach((item) => {
+      const { value, label } = mapFn(item);
+      const opt = document.createElement("option");
+      opt.value = value;
+      opt.textContent = label;
+      select.appendChild(opt);
+    });
+  }
+
+  function buildMarkers() {
+    state.markersByBookIndex = state.books.map((book, index) => {
+      const lat = Number(book.lat);
+      const lng = Number(book.lng);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+
+      const marker = L.marker([lat, lng], {
+        icon: createPinIcon(book, false),
+        title: `${book.title} — ${book.author}`,
+        alt: `${book.title} by ${book.author}, set in ${book.place}`,
+        keyboard: true,
+      });
+
+      marker.bindTooltip(
+        `<span class="atlas-tooltip-title">${escapeHtml(book.title)}</span>` +
+          `<span class="atlas-tooltip-meta">${escapeHtml(book.author)} · ${escapeHtml(book.place)}</span>`,
+        {
+          className: "atlas-tooltip",
+          direction: "top",
+          offset: [0, -34],
+          opacity: 1,
+        }
+      );
+
+      marker.on("tooltipopen", () => {
+        if (isTouchOrNarrow()) marker.closeTooltip();
+      });
+
+      marker.on("click", (evt) => {
+        L.DomEvent.stopPropagation(evt);
+        marker.closeTooltip();
+        selectBook(index, { pan: true });
+      });
+
+      return marker;
+    });
+  }
+
+  function bookMatchesFilters(book) {
+    const { query, type, continent, language, year } = state.filters;
+
+    if (query) {
+      const haystack = `${book.title || ""} ${book.author || ""} ${book.place || ""}`.toLowerCase();
+      if (!haystack.includes(query)) return false;
+    }
+
+    if (type && String(book.type || "").trim() !== type) return false;
+    if (continent && String(book.continent || "").trim() !== continent) return false;
+    if (language && String(book.language || "").trim() !== language) return false;
+
+    if (year) {
+      const bucket = YEAR_BUCKETS.find((b) => b.id === year);
+      const y = Number(book.year);
+      if (!bucket || !Number.isFinite(y) || !bucket.test(y)) return false;
+    }
+
+    return true;
+  }
+
+  function countActiveDropdownFilters() {
+    const { type, continent, language, year } = state.filters;
+    return [type, continent, language, year].filter(Boolean).length;
+  }
+
+  function applyFilters(options = {}) {
+    state.filteredIndices = [];
+    state.clusterGroup.clearLayers();
+
+    const bounds = [];
+
+    state.books.forEach((book, index) => {
+      if (!bookMatchesFilters(book)) return;
+      state.filteredIndices.push(index);
+      const marker = state.markersByBookIndex[index];
+      if (marker) {
+        state.clusterGroup.addLayer(marker);
+        bounds.push(marker.getLatLng());
+      }
+    });
+
+    const total = state.books.length;
+    const shown = state.filteredIndices.length;
+    const isFiltered = Boolean(
+      state.filters.query || countActiveDropdownFilters() > 0
+    );
+
+    const countEl = document.getElementById("book-count");
+    if (countEl) {
+      if (isFiltered) {
+        countEl.textContent = `${shown} of ${total} ${total === 1 ? "book" : "books"}`;
+      } else {
+        countEl.textContent = `${total} ${total === 1 ? "book" : "books"}`;
+      }
+    }
+
+    const activeBadge = document.getElementById("filters-active-count");
+    const activeDrops = countActiveDropdownFilters();
+    if (activeBadge) {
+      activeBadge.textContent = String(activeDrops);
+      activeBadge.hidden = activeDrops === 0;
+    }
+
+    const clearBtn = document.getElementById("clear-filters-btn");
+    if (clearBtn) clearBtn.hidden = !isFiltered;
+
+    const surpriseBtn = document.getElementById("surprise-btn");
+    if (surpriseBtn) surpriseBtn.disabled = shown === 0;
+
+    const emptyState = document.getElementById("empty-state");
+    if (emptyState) emptyState.hidden = shown > 0;
+
+    if (
+      state.selectedBookIndex !== -1 &&
+      !state.filteredIndices.includes(state.selectedBookIndex)
+    ) {
+      closePanel();
+    } else if (state.selectedBookIndex !== -1) {
+      updatePanelIndex();
+    }
+
+    if (options.fit && bounds.length > 0 && !state.routeVisible) {
+      state.map.fitBounds(bounds, {
+        paddingTopLeft: [36, 48],
+        paddingBottomRight: [36, 56],
+        maxZoom: 5,
+      });
+    }
+  }
+
+  function clearAllFilters() {
+    state.filters = {
+      query: "",
+      type: "",
+      continent: "",
+      language: "",
+      year: "",
+    };
+
+    document.getElementById("search-input").value = "";
+    document.getElementById("filter-type").value = "";
+    document.getElementById("filter-continent").value = "";
+    document.getElementById("filter-language").value = "";
+    document.getElementById("filter-year").value = "";
+
+    applyFilters({ fit: true });
+  }
+
+  function refreshMarkerStyles() {
+    state.markersByBookIndex.forEach((marker, idx) => {
+      if (!marker) return;
+      const isSelected = idx === state.selectedBookIndex;
+      marker.setIcon(createPinIcon(state.books[idx], isSelected));
+      marker.setZIndexOffset(isSelected ? 1000 : 0);
+    });
+  }
+
+  function focusMarkerInVisibleArea(marker) {
+    if (!marker || !state.map) return;
+
+    const panel = document.getElementById("book-panel");
+    const isDesktop = window.innerWidth >= DESKTOP_BREAKPOINT;
+    const targetZoom = Math.max(state.map.getZoom(), 3);
+    const latLng = marker.getLatLng();
+
+    const applyPan = () => {
+      if (!isDesktop) {
+        state.map.setView(latLng, targetZoom, { animate: false });
+        syncMapSize();
+        return;
+      }
+
+      const point = state.map.project(latLng, targetZoom);
+      const offsetX = panel && !panel.hidden ? panel.offsetWidth / 2 : 0;
+      const targetCenter = state.map.unproject(
+        L.point(point.x + offsetX, point.y),
+        targetZoom
+      );
+      state.map.setView(targetCenter, targetZoom, { animate: true, duration: 0.35 });
+    };
+
+    state.clusterGroup.zoomToShowLayer(marker, applyPan);
+  }
+
+  function updatePanelIndex() {
+    const idxEl = document.getElementById("panel-index");
+    if (idxEl) {
+      const pos = state.filteredIndices.indexOf(state.selectedBookIndex);
+      idxEl.textContent =
+        pos !== -1 ? `${pos + 1} of ${state.filteredIndices.length}` : "";
+    }
+    const multi = state.filteredIndices.length > 1;
+    const prevBtn = document.getElementById("panel-prev");
+    const nextBtn = document.getElementById("panel-next");
+    if (prevBtn) prevBtn.disabled = !multi;
+    if (nextBtn) nextBtn.disabled = !multi;
+  }
+
+  function syncMapSize() {
+    if (state.map) {
+      state.map.invalidateSize({ animate: false });
+    }
+    if (state.glMap) {
+      if (typeof state.glMap.resize === "function") state.glMap.resize();
+      if (typeof state.glMap.triggerRepaint === "function") state.glMap.triggerRepaint();
+    }
+  }
+
+  function selectBook(bookIndex, options = {}) {
+    if (bookIndex < 0 || bookIndex >= state.books.length) return;
+
+    state.selectedBookIndex = bookIndex;
+    const book = state.books[bookIndex];
+
+    const panel = document.getElementById("book-panel");
+    const workspace = document.querySelector(".workspace");
+    const scrollArea = document.getElementById("panel-scroll");
+
+    document.getElementById("panel-type-icon").innerHTML = getBookmarkSvg(
+      book.type,
+      "mini",
+      book.precision
+    );
+    document.getElementById("panel-type").textContent = toSentenceCase(book.type);
+
+    const verifiedStamp = document.getElementById("panel-verified");
+    const isVerified = Boolean(book.verified);
+    if (isVerified) {
+      verifiedStamp.hidden = true;
+    } else {
+      verifiedStamp.textContent = "Unverified";
+      verifiedStamp.hidden = false;
+    }
+
+    document.getElementById("panel-title").textContent = book.title || "Untitled";
+    document.getElementById("panel-author").textContent = book.author || "Unknown author";
+    document.getElementById("panel-description").textContent = book.description || "";
+    document.getElementById("panel-year").textContent =
+      book.year !== undefined && book.year !== null ? String(book.year) : "—";
+    document.getElementById("panel-language").textContent = book.language || "—";
+    document.getElementById("panel-continent").textContent = book.continent || "—";
+    document.getElementById("panel-place").textContent = book.place || "—";
+
+    const precisionEl = document.getElementById("panel-precision");
+    const precisionVal = String(book.precision || "approximate").trim().toLowerCase();
+    precisionEl.textContent = formatPrecisionSentence(precisionVal);
+    precisionEl.setAttribute("data-precision", precisionVal);
+
+    const noteSection = document.getElementById("note-section");
+    const noteEl = document.getElementById("panel-note");
+    const noteText = typeof book.myNote === "string" ? book.myNote.trim() : "";
+    if (noteText) {
+      noteEl.textContent = noteText;
+      noteSection.hidden = false;
+    } else {
+      noteEl.textContent = "";
+      noteSection.hidden = true;
+    }
+
+    updatePanelIndex();
+
+    panel.hidden = false;
+    panel.setAttribute("aria-hidden", "false");
+    workspace.classList.add("is-panel-open");
+    if (scrollArea) scrollArea.scrollTop = 0;
+
+    refreshMarkerStyles();
+    if (isTouchOrNarrow()) closeAllTooltips();
+    syncMapSize();
+
+    if (options.pan !== false) {
+      focusMarkerInVisibleArea(state.markersByBookIndex[bookIndex]);
+    }
+  }
+
+  function closePanel() {
+    const panel = document.getElementById("book-panel");
+    const workspace = document.querySelector(".workspace");
+    panel.hidden = true;
+    panel.setAttribute("aria-hidden", "true");
+    panel.classList.remove("is-expanded");
+    const handle = document.getElementById("panel-handle");
+    if (handle) handle.setAttribute("aria-expanded", "false");
+    const handleLabel = document.getElementById("panel-handle-label");
+    if (handleLabel) handleLabel.textContent = "Expand";
+    workspace.classList.remove("is-panel-open");
+    state.selectedBookIndex = -1;
+    refreshMarkerStyles();
+    if (isTouchOrNarrow()) closeAllTooltips();
+    syncMapSize();
+  }
+
+  function stepSelection(delta) {
+    const len = state.filteredIndices.length;
+    if (len === 0) return;
+    const currentPos = state.filteredIndices.indexOf(state.selectedBookIndex);
+    const nextPos = currentPos === -1 ? 0 : (currentPos + delta + len) % len;
+    selectBook(state.filteredIndices[nextPos], { pan: true });
+  }
+
+  function surpriseMe() {
+    const pool = state.filteredIndices;
+    if (pool.length === 0) return;
+    let candidates = pool;
+    if (pool.length > 1 && state.selectedBookIndex !== -1) {
+      candidates = pool.filter((idx) => idx !== state.selectedBookIndex);
+    }
+    const chosen = candidates[Math.floor(Math.random() * candidates.length)];
+    selectBook(chosen, { pan: true });
+  }
+
+  function bindEvents() {
+    document.getElementById("search-input").addEventListener("input", (evt) => {
+      state.filters.query = evt.target.value.trim().toLowerCase();
+      applyFilters({ fit: false });
+    });
+
+    document.getElementById("filter-type").addEventListener("change", (evt) => {
+      state.filters.type = evt.target.value;
+      applyFilters({ fit: true });
+    });
+
+    document.getElementById("filter-continent").addEventListener("change", (evt) => {
+      state.filters.continent = evt.target.value;
+      applyFilters({ fit: true });
+    });
+
+    document.getElementById("filter-language").addEventListener("change", (evt) => {
+      state.filters.language = evt.target.value;
+      applyFilters({ fit: true });
+    });
+
+    document.getElementById("filter-year").addEventListener("change", (evt) => {
+      state.filters.year = evt.target.value;
+      applyFilters({ fit: true });
+    });
+
+    document.getElementById("clear-filters-btn").addEventListener("click", clearAllFilters);
+    document.getElementById("empty-clear-btn").addEventListener("click", clearAllFilters);
+
+    document.getElementById("surprise-btn").addEventListener("click", surpriseMe);
+
+    document.getElementById("route-btn").addEventListener("click", () => {
+      setRouteVisible(!state.routeVisible);
+    });
+    document.getElementById("route-hide-btn").addEventListener("click", () => {
+      setRouteVisible(false);
+    });
+
+    const filtersToggle = document.getElementById("filters-toggle");
+    const filtersDrawer = document.getElementById("filters-drawer");
+    filtersToggle.addEventListener("click", () => {
+      const open = filtersDrawer.classList.toggle("is-open");
+      filtersToggle.setAttribute("aria-expanded", String(open));
+      window.setTimeout(syncMapSize, 60);
+    });
+
+    document.getElementById("panel-close").addEventListener("click", closePanel);
+    document.getElementById("panel-prev").addEventListener("click", () => stepSelection(-1));
+    document.getElementById("panel-next").addEventListener("click", () => stepSelection(1));
+
+    const handleBtn = document.getElementById("panel-handle");
+    const handleLabel = document.getElementById("panel-handle-label");
+    const panel = document.getElementById("book-panel");
+    handleBtn.addEventListener("click", () => {
+      const expanded = panel.classList.toggle("is-expanded");
+      handleBtn.setAttribute("aria-expanded", String(expanded));
+      if (handleLabel) handleLabel.textContent = expanded ? "Collapse" : "Expand";
+      syncMapSize();
+      if (state.selectedBookIndex !== -1 && window.innerWidth < DESKTOP_BREAKPOINT) {
+        const marker = state.markersByBookIndex[state.selectedBookIndex];
+        if (marker && state.map) {
+          state.map.setView(marker.getLatLng(), state.map.getZoom(), { animate: false });
+        }
+      }
+    });
+
+    document.addEventListener("keydown", (evt) => {
+      const activeTag = document.activeElement ? document.activeElement.tagName : "";
+      const isTyping = activeTag === "INPUT" || activeTag === "SELECT";
+
+      if (evt.key === "Escape" && state.selectedBookIndex !== -1) {
+        closePanel();
+      } else if (!isTyping && state.selectedBookIndex !== -1) {
+        if (evt.key === "ArrowLeft") stepSelection(-1);
+        else if (evt.key === "ArrowRight") stepSelection(1);
+      }
+    });
+  }
+
+  function showLoadError(message) {
+    const box = document.getElementById("load-error");
+    const detail = document.getElementById("load-error-detail");
+    const countEl = document.getElementById("book-count");
+    if (countEl) countEl.textContent = "Unavailable";
+    if (detail) detail.textContent = message;
+    if (box) box.hidden = false;
+  }
+
+  async function loadBooks() {
+    try {
+      const response = await fetch("books.json", { cache: "no-store" });
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status} while loading books.json.`);
+      }
+      const data = await response.json();
+      if (!Array.isArray(data)) {
+        throw new Error("books.json must contain a JSON array of book objects.");
+      }
+      state.books = data;
+      populateFilterOptions();
+      buildMarkers();
+      applyFilters({ fit: true });
+    } catch (err) {
+      showLoadError(
+        err instanceof Error
+          ? `${err.message} Serve this folder over HTTP (for example, GitHub Pages or python3 -m http.server).`
+          : "Serve this folder over HTTP (for example, GitHub Pages or python3 -m http.server)."
+      );
+    }
+  }
+
+  function init() {
+    populateStaticIcons();
+    initMap();
+    bindEvents();
+    loadBooks();
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", init);
+  } else {
+    init();
+  }
+})();

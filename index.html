@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>The Story Atlas</title>
+  <meta name="description" content="A world map of the settings of novels, novellas, and short stories.">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 22 30'%3E%3Cpath d='M2 1.5H20V28L11 21.5L2 28V1.5Z' fill='%231D4E89' stroke='%23111111' stroke-width='2'/%3E%3C/svg%3E">
+
+  <!-- Fonts: Literata (reading), Atkinson Hyperlegible (controls) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;0,7..72,700;1,7..72,400&display=swap" rel="stylesheet">
+
+  <!-- Leaflet, Leaflet.markercluster, MapLibre GL (for OpenFreeMap styled OSM vector tiles) -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" crossorigin="">
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" crossorigin="">
+
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="masthead" id="masthead">
+      <div class="masthead-brand">
+        <span class="masthead-mark" aria-hidden="true"></span>
+        <h1 class="masthead-title">The Story Atlas</h1>
+        <span class="masthead-count tabular" id="book-count" aria-live="polite">Loading…</span>
+      </div>
+
+      <nav class="masthead-nav" aria-label="Primary">
+        <a
+          class="nav-link"
+          id="suggest-link"
+          href="https://forms.gle/US8uhXsda46FHmXi7"
+          target="_blank"
+          rel="noopener noreferrer"
+        >Suggest a book</a>
+        <a class="nav-link" href="about.html">About</a>
+      </nav>
+    </header>
+
+    <section class="control-bar" id="control-bar" aria-label="Search, filters, and actions">
+      <div class="control-primary-row">
+        <div class="search-field">
+          <label for="search-input" class="sr-only">Search by title, author, or place</label>
+          <input
+            type="search"
+            id="search-input"
+            class="search-input"
+            placeholder="Search title, author, or place"
+            autocomplete="off"
+          >
+        </div>
+
+        <button
+          type="button"
+          id="filters-toggle"
+          class="control-btn filters-toggle"
+          aria-expanded="false"
+          aria-controls="filters-drawer"
+        >
+          <span>Filters</span>
+          <span id="filters-active-count" class="filter-count-badge tabular" hidden>0</span>
+        </button>
+
+        <button type="button" id="surprise-btn" class="control-btn">
+          Surprise me
+        </button>
+
+        <button
+          type="button"
+          id="route-btn"
+          class="control-btn route-toggle-btn"
+          aria-pressed="false"
+        >
+          Eighty days route
+        </button>
+      </div>
+
+      <div class="filters-drawer" id="filters-drawer">
+        <div class="filter-group">
+          <label for="filter-type" class="filter-label">Type</label>
+          <select id="filter-type" class="filter-select">
+            <option value="">All types</option>
+          </select>
+        </div>
+
+        <div class="filter-group">
+          <label for="filter-continent" class="filter-label">Continent</label>
+          <select id="filter-continent" class="filter-select">
+            <option value="">All continents</option>
+          </select>
+        </div>
+
+        <div class="filter-group">
+          <label for="filter-language" class="filter-label">Language</label>
+          <select id="filter-language" class="filter-select">
+            <option value="">All languages</option>
+          </select>
+        </div>
+
+        <div class="filter-group">
+          <label for="filter-year" class="filter-label">Year</label>
+          <select id="filter-year" class="filter-select">
+            <option value="">All years</option>
+          </select>
+        </div>
+
+        <button type="button" id="clear-filters-btn" class="clear-filters-btn" hidden>
+          Clear filters
+        </button>
+      </div>
+    </section>
+
+    <main class="workspace">
+      <div id="map" class="atlas-map" role="region" aria-label="World map of literary settings"></div>
+
+      <ul class="map-key-overlay" aria-label="Bookmark pin key">
+        <li class="key-item">
+          <span class="key-icon" data-type="novel" aria-hidden="true"></span>
+          <span>Novel</span>
+        </li>
+        <li class="key-item">
+          <span class="key-icon" data-type="novella" aria-hidden="true"></span>
+          <span>Novella</span>
+        </li>
+        <li class="key-item">
+          <span class="key-icon" data-type="short story" aria-hidden="true"></span>
+          <span>Short story</span>
+        </li>
+      </ul>
+
+      <section
+        id="route-legend"
+        class="route-legend"
+        aria-label="Around the World in Eighty Days route"
+        hidden
+      >
+        <div class="route-legend-head">
+          <div>
+            <p class="route-legend-title">Around the World in Eighty Days (Verne, 1872)</p>
+            <p class="route-legend-note">Approximate lines between cities.</p>
+          </div>
+          <button type="button" id="route-hide-btn" class="route-hide-btn">Hide</button>
+        </div>
+        <ol class="route-stops-list" id="route-stops-list"></ol>
+      </section>
+
+      <div id="empty-state" class="empty-state" role="status" aria-live="polite" hidden>
+        <p class="empty-state-title">No books match your search or filters.</p>
+        <button type="button" id="empty-clear-btn" class="control-btn">Clear filters</button>
+      </div>
+
+      <div id="load-error" class="load-error" role="alert" hidden>
+        <p class="load-error-title">Could not load <code>books.json</code>.</p>
+        <p class="load-error-detail" id="load-error-detail"></p>
+      </div>
+
+      <aside
+        id="book-panel"
+        class="book-panel"
+        aria-label="Selected book details"
+        aria-hidden="true"
+        hidden
+      >
+        <div class="panel-topbar">
+          <button
+            type="button"
+            id="panel-handle"
+            class="panel-handle"
+            aria-label="Expand or collapse book panel"
+            aria-expanded="false"
+          >
+            <span class="panel-handle-bar" aria-hidden="true"></span>
+            <span class="panel-handle-label" id="panel-handle-label">Expand</span>
+          </button>
+
+          <div class="panel-topbar-row">
+            <div class="panel-type-group">
+              <span class="panel-type-icon" id="panel-type-icon" aria-hidden="true"></span>
+              <span class="panel-type-label" id="panel-type"></span>
+              <span class="panel-verified-stamp" id="panel-verified" hidden>Unverified</span>
+            </div>
+
+            <button
+              type="button"
+              id="panel-close"
+              class="panel-close"
+              aria-label="Close book panel"
+            >
+              <span aria-hidden="true">&times;</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="panel-scroll" id="panel-scroll">
+          <header class="book-header">
+            <h2 class="book-title"><span id="panel-title"></span></h2>
+            <p class="book-author" id="panel-author"></p>
+          </header>
+
+          <p class="book-description" id="panel-description"></p>
+
+          <dl class="book-ledger">
+            <div class="ledger-row">
+              <dt>Year</dt>
+              <dd id="panel-year" class="tabular"></dd>
+            </div>
+            <div class="ledger-row">
+              <dt>Language</dt>
+              <dd id="panel-language"></dd>
+            </div>
+            <div class="ledger-row">
+              <dt>Continent</dt>
+              <dd id="panel-continent"></dd>
+            </div>
+            <div class="ledger-row">
+              <dt>Place</dt>
+              <dd id="panel-place"></dd>
+            </div>
+            <div class="ledger-row">
+              <dt>Precision</dt>
+              <dd><span id="panel-precision" class="precision-text"></span></dd>
+            </div>
+          </dl>
+
+          <section id="note-section" class="note-section" aria-labelledby="note-label" hidden>
+            <h3 id="note-label" class="note-label">My note</h3>
+            <p id="panel-note" class="note-readonly"></p>
+          </section>
+        </div>
+
+        <footer class="panel-footer">
+          <button type="button" id="panel-prev" class="pager-btn">Previous</button>
+          <span id="panel-index" class="panel-index tabular"></span>
+          <button type="button" id="panel-next" class="pager-btn">Next</button>
+        </footer>
+      </aside>
+    </main>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js" crossorigin=""></script>
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js" crossorigin=""></script>
+  <script src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.0.22/leaflet-maplibre-gl.js" crossorigin=""></script>
+  <script src="app.js"></script>
+</body>
+</html>
