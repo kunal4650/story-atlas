@@ -949,6 +949,26 @@ select {
   white-space: pre-wrap;
 }
 
+.ledger-row a {
+  color: var(--sea);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.panel-report-row {
+  margin: 18px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--rule);
+}
+
+.panel-report-link {
+  font-family: var(--font-ui);
+  font-size: 0.82rem;
+  color: var(--sea);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 /* Panel Footer Pager */
 .panel-footer {
   flex: 0 0 auto;
