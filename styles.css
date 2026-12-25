@@ -851,6 +851,18 @@ select {
   -webkit-box-decoration-break: clone;
 }
 
+.book-original-title {
+  margin: 0 0 5px;
+  font-family: var(--font-reading);
+  font-size: 0.92rem;
+  font-style: italic;
+  color: var(--ink-muted);
+}
+
+.book-original-title[hidden] {
+  display: none;
+}
+
 .book-author {
   margin: 0;
   font-family: var(--font-reading);
@@ -877,11 +889,15 @@ select {
 
 .ledger-row {
   display: grid;
-  grid-template-columns: 92px 1fr;
+  grid-template-columns: 112px 1fr;
   gap: 10px;
   align-items: baseline;
   padding: 9px 0;
   border-bottom: 1px solid var(--rule);
+}
+
+.ledger-row[hidden] {
+  display: none;
 }
 
 .ledger-row:last-child {
@@ -1285,12 +1301,15 @@ select {
   .map-key-overlay {
     left: 8px;
     bottom: 44px;
-    padding: 4px 7px;
-    gap: 8px;
+    padding: 4px 6px;
+    gap: 7px;
+    max-width: calc(100% - 16px);
   }
 
   .key-item {
-    font-size: 0.69rem;
+    gap: 4px;
+    font-size: 0.65rem;
+    white-space: nowrap;
   }
 
   .route-legend {
@@ -1434,7 +1453,7 @@ select {
   }
 
   .ledger-row {
-    grid-template-columns: 82px 1fr;
+    grid-template-columns: 98px 1fr;
     padding: 6px 0;
   }
 

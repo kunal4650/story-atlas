@@ -48,10 +48,69 @@
 
   function normalizeType(rawType) {
     const t = String(rawType || "").trim().toLowerCase();
-    if (t === "novel" || t === "novella" || t === "short story") {
+    if (t === "novel" || t === "novella" || t === "short story" || t === "memoir") {
       return t;
     }
     return "other";
+  }
+
+  function formatSourceLabel(url) {
+    try {
+      const host = new URL(url).hostname.toLowerCase().replace(/^www\./, "");
+      const labels = [
+        ["wikidata.org", "Wikidata"],
+        ["en.wikipedia.org", "Wikipedia"],
+        ["wikipedia.org", "Wikipedia"],
+        ["openlibrary.org", "Open Library"],
+        ["sahitya-akademi.gov.in", "Sahitya Akademi"],
+        ["penguin.co.in", "Penguin India"],
+        ["penguin.co.uk", "Penguin"],
+        ["penguinrandomhouse.com", "Penguin Random House"],
+        ["harpercollins.co.in", "HarperCollins India"],
+        ["harpercollins.com", "HarperCollins"],
+        ["global.oup.com", "Oxford University Press"],
+        ["oup.com", "Oxford University Press"],
+        ["britannica.com", "Britannica"],
+        ["gutenberg.org", "Project Gutenberg"],
+        ["archive.org", "Internet Archive"],
+        ["loc.gov", "Library of Congress"],
+        ["bl.uk", "British Library"],
+        ["worldcat.org", "WorldCat"],
+        ["nobelprize.org", "Nobel Prize"],
+        ["nationalbook.org", "National Book Foundation"],
+        ["nyrb.com", "NYRB"],
+        ["ndbooks.com", "New Directions"],
+        ["fitzcarraldoeditions.com", "Fitzcarraldo Editions"],
+        ["faber.co.uk", "Faber"],
+        ["granta.com", "Granta"],
+        ["panmacmillan.co.in", "Pan Macmillan India"],
+        ["panmacmillan.com", "Pan Macmillan"],
+        ["speakingtigerbooks.com", "Speaking Tiger"],
+        ["alephbookcompany.com", "Aleph"],
+        ["tiltedaxispress.com", "Tilted Axis Press"],
+        ["zubaanbooks.com", "Zubaan"],
+        ["orientblackswan.com", "Orient BlackSwan"],
+        ["juggernaut.in", "Juggernaut"],
+        ["harvard.edu", "Harvard University"],
+        ["hup.harvard.edu", "Harvard University Press"],
+        ["press.uchicago.edu", "University of Chicago Press"],
+        ["cup.columbia.edu", "Columbia University Press"],
+        ["yalebooks.yale.edu", "Yale University Press"],
+        ["simonandschuster.com", "Simon & Schuster"],
+        ["macmillan.com", "Macmillan"],
+        ["hachette.co.uk", "Hachette"],
+        ["bloomsbury.com", "Bloomsbury"],
+        ["groveatlantic.com", "Grove Atlantic"],
+      ];
+      for (const [domain, label] of labels) {
+        if (host === domain || host.endsWith("." + domain)) {
+          return label;
+        }
+      }
+      return host;
+    } catch (_) {
+      return "Source";
+    }
   }
 
   function toSentenceCase(value) {
@@ -119,6 +178,21 @@
       );
     }
 
+    if (normalized === "memoir") {
+      const dims = size === "mini" ? 'width="12" height="15"' : 'width="24" height="31"';
+      return (
+        `<svg ${dims} viewBox="0 0 22 28" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">` +
+        `<path d="M2 2H16L20 6V26H2V2Z" fill="#FFFFFF" stroke="#111111" stroke-width="1.8" stroke-linejoin="miter"${dash}/>` +
+        `<rect x="2.8" y="2.8" width="13.2" height="4.4" fill="#1D4E89"/>` +
+        `<path d="M16 2V6H20" fill="#FFE14D" stroke="#111111" stroke-width="1.4" stroke-linejoin="miter"/>` +
+        `<path d="M2 2H16L20 6V26H2V2Z" fill="none" stroke="#111111" stroke-width="1.8" stroke-linejoin="miter"${dash}/>` +
+        `<line x1="6" y1="12.5" x2="16" y2="12.5" stroke="#111111" stroke-width="1.4"/>` +
+        `<line x1="6" y1="16.5" x2="14" y2="16.5" stroke="#111111" stroke-width="1.4"/>` +
+        `<line x1="6" y1="20.5" x2="12" y2="20.5" stroke="#1D4E89" stroke-width="1.4"/>` +
+        `</svg>`
+      );
+    }
+
     const dims = size === "mini" ? 'width="12" height="15"' : 'width="24" height="31"';
     return (
       `<svg ${dims} viewBox="0 0 20 26" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">` +
@@ -137,6 +211,7 @@
       novel: { icon: [44, 46], anchor: [22, 42] },
       novella: { icon: [44, 44], anchor: [22, 39] },
       "short story": { icon: [44, 44], anchor: [22, 36] },
+      memoir: { icon: [44, 44], anchor: [22, 40] },
       other: { icon: [44, 44], anchor: [22, 39] },
     };
     const spec = sizes[type] || sizes.other;
@@ -453,7 +528,7 @@
       spiderfyOnMaxZoom: true,
       zoomToBoundsOnClick: true,
       removeOutsideVisibleBounds: false,
-      maxClusterRadius: 72,
+      maxClusterRadius: (zoom) => (zoom <= 3 ? 96 : zoom <= 4 ? 72 : 58),
       spiderfyDistanceMultiplier: 1.8,
       iconCreateFunction: createClusterIcon,
       spiderLegPolylineOptions: {
@@ -741,7 +816,7 @@
     const { query, type, continent, language, year } = state.filters;
 
     if (query) {
-      const haystack = `${book.title || ""} ${book.author || ""} ${book.place || ""}`.toLowerCase();
+      const haystack = `${book.title || ""} ${book.originalTitle || ""} ${book.author || ""} ${book.place || ""}`.toLowerCase();
       if (!haystack.includes(query)) return false;
     }
 
@@ -968,19 +1043,87 @@
       verifiedStamp.hidden = false;
     }
 
-    document.getElementById("panel-title").textContent = book.title || "Untitled";
+    const titleText = String(book.title || "Untitled").trim();
+    document.getElementById("panel-title").textContent = titleText;
+
+    const origTitleEl = document.getElementById("panel-original-title");
+    const origTitleText = typeof book.originalTitle === "string" ? book.originalTitle.trim() : "";
+    if (origTitleEl) {
+      if (origTitleText && origTitleText.toLowerCase() !== titleText.toLowerCase()) {
+        origTitleEl.textContent = origTitleText;
+        origTitleEl.hidden = false;
+      } else {
+        origTitleEl.textContent = "";
+        origTitleEl.hidden = true;
+      }
+    }
+
     document.getElementById("panel-author").textContent = book.author || "Unknown author";
     document.getElementById("panel-description").textContent = book.description || "";
     document.getElementById("panel-year").textContent =
       book.year !== undefined && book.year !== null ? String(book.year) : "—";
     document.getElementById("panel-language").textContent = book.language || "—";
+
+    const translatorRow = document.getElementById("row-translator");
+    const translatorEl = document.getElementById("panel-translator");
+    const translatorText = typeof book.translator === "string" ? book.translator.trim() : "";
+    if (translatorRow && translatorEl) {
+      if (translatorText) {
+        translatorEl.textContent = translatorText;
+        translatorRow.hidden = false;
+      } else {
+        translatorEl.textContent = "";
+        translatorRow.hidden = true;
+      }
+    }
+
     document.getElementById("panel-continent").textContent = book.continent || "—";
+
+    const stateRow = document.getElementById("row-state");
+    const stateEl = document.getElementById("panel-state");
+    const stateText = typeof book.state === "string" ? book.state.trim() : "";
+    if (stateRow && stateEl) {
+      if (stateText) {
+        stateEl.textContent = stateText;
+        stateRow.hidden = false;
+      } else {
+        stateEl.textContent = "";
+        stateRow.hidden = true;
+      }
+    }
+
     document.getElementById("panel-place").textContent = book.place || "—";
 
     const precisionEl = document.getElementById("panel-precision");
     const precisionVal = String(book.precision || "approximate").trim().toLowerCase();
     precisionEl.textContent = formatPrecisionSentence(precisionVal);
     precisionEl.setAttribute("data-precision", precisionVal);
+
+    const sourceRow = document.getElementById("row-source");
+    const sourceLink = document.getElementById("panel-source-link");
+    const rawSourceUrl = typeof book.sourceUrl === "string" ? book.sourceUrl.trim() : "";
+    let safeSourceUrl = "";
+    if (rawSourceUrl) {
+      try {
+        const parsed = new URL(rawSourceUrl);
+        if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+          safeSourceUrl = parsed.href;
+        }
+      } catch (_) {
+        safeSourceUrl = "";
+      }
+    }
+    if (sourceRow && sourceLink) {
+      if (safeSourceUrl) {
+        sourceLink.href = safeSourceUrl;
+        sourceLink.textContent = formatSourceLabel(safeSourceUrl);
+        sourceRow.hidden = false;
+      } else {
+        sourceLink.removeAttribute("href");
+        sourceLink.textContent = "";
+        sourceRow.hidden = true;
+      }
+    }
 
     const noteSection = document.getElementById("note-section");
     const noteEl = document.getElementById("panel-note");

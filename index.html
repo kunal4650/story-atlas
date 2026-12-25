@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>The Story Atlas</title>
-  <meta name="description" content="A world map of the settings of novels, novellas, and short stories.">
+  <meta name="description" content="A world map of the settings of novels, novellas, short stories, memoirs, and autobiographies.">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 22 30'%3E%3Cpath d='M2 1.5H20V28L11 21.5L2 28V1.5Z' fill='%231D4E89' stroke='%23111111' stroke-width='2'/%3E%3C/svg%3E">
 
   <!-- Fonts: Literata (reading), Atkinson Hyperlegible (controls) -->
@@ -17,7 +17,7 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" crossorigin="">
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" crossorigin="">
 
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=2">
 </head>
 <body>
   <div class="app-shell">
@@ -131,6 +131,10 @@
           <span class="key-icon" data-type="short story" aria-hidden="true"></span>
           <span>Short story</span>
         </li>
+        <li class="key-item">
+          <span class="key-icon" data-type="memoir" aria-hidden="true"></span>
+          <span>Memoir</span>
+        </li>
       </ul>
 
       <section
@@ -199,6 +203,7 @@
         <div class="panel-scroll" id="panel-scroll">
           <header class="book-header">
             <h2 class="book-title"><span id="panel-title"></span></h2>
+            <p class="book-original-title" id="panel-original-title" hidden></p>
             <p class="book-author" id="panel-author"></p>
           </header>
 
@@ -210,12 +215,20 @@
               <dd id="panel-year" class="tabular"></dd>
             </div>
             <div class="ledger-row">
-              <dt>Language</dt>
+              <dt>Original language</dt>
               <dd id="panel-language"></dd>
+            </div>
+            <div class="ledger-row" id="row-translator" hidden>
+              <dt>Translator</dt>
+              <dd id="panel-translator"></dd>
             </div>
             <div class="ledger-row">
               <dt>Continent</dt>
               <dd id="panel-continent"></dd>
+            </div>
+            <div class="ledger-row" id="row-state" hidden>
+              <dt>State</dt>
+              <dd id="panel-state"></dd>
             </div>
             <div class="ledger-row">
               <dt>Place</dt>
@@ -224,6 +237,10 @@
             <div class="ledger-row">
               <dt>Precision</dt>
               <dd><span id="panel-precision" class="precision-text"></span></dd>
+            </div>
+            <div class="ledger-row" id="row-source" hidden>
+              <dt>Source</dt>
+              <dd><a id="panel-source-link" target="_blank" rel="noopener noreferrer"></a></dd>
             </div>
           </dl>
 
@@ -256,6 +273,6 @@
   <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js" crossorigin=""></script>
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js" crossorigin=""></script>
   <script src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.0.22/leaflet-maplibre-gl.js" crossorigin=""></script>
-  <script src="app.js"></script>
+  <script src="app.js?v=2"></script>
 </body>
 </html>
