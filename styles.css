@@ -422,6 +422,14 @@ select {
   z-index: 600;
 }
 
+.map-key-overlay[hidden] {
+  display: none;
+}
+
+.whole-world-btn {
+  display: none;
+}
+
 .key-item {
   display: inline-flex;
   align-items: center;
@@ -1034,6 +1042,11 @@ select {
   border: 1px solid var(--rule);
 }
 
+.about-article a {
+  color: var(--sea);
+  text-underline-offset: 2px;
+}
+
 .about-key-list {
   list-style: none;
   padding: 0;
@@ -1057,33 +1070,20 @@ select {
   flex: 0 0 auto;
 }
 
-.code-block {
-  margin: 12px 0 16px;
-  padding: 14px 16px;
-  background: #F8F8F6;
-  border: 1.5px solid var(--ink);
-  overflow-x: auto;
-  font-size: 0.84rem;
-  line-height: 1.5;
-}
-
-.code-block code {
-  background: transparent;
-  border: 0;
-  padding: 0;
-}
-
 .about-credits {
   padding-left: 20px;
 }
 
-.about-credits a {
-  color: var(--sea);
-  text-underline-offset: 2px;
+.about-colophon {
+  margin-top: 28px;
+  padding-top: 16px;
+  border-top: 1px solid var(--rule);
+  font-style: italic;
+  color: var(--ink-muted);
 }
 
 .about-back {
-  margin-top: 32px;
+  margin-top: 24px;
 }
 
 /* Attribution nudge on desktop when side panel is open */
@@ -1233,6 +1233,35 @@ select {
     font-size: 15px !important;
   }
 
+  .whole-world-btn {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    height: 32px;
+    padding: 0 9px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--paper);
+    color: var(--ink);
+    border: 1.5px solid var(--ink);
+    box-shadow: 2px 2px 0 var(--ink);
+    font-family: var(--font-ui);
+    font-size: 0.74rem;
+    font-weight: 700;
+    cursor: pointer;
+    z-index: 600;
+  }
+
+  .whole-world-btn:hover,
+  .whole-world-btn:active {
+    background: var(--yellow);
+  }
+
+  .whole-world-btn[hidden] {
+    display: none;
+  }
+
   .map-key-overlay {
     left: 8px;
     bottom: 44px;
@@ -1247,9 +1276,31 @@ select {
   .route-legend {
     left: 8px;
     right: 8px;
-    bottom: 76px;
+    bottom: 48px;
     max-width: none;
     padding: 7px 9px;
+  }
+
+  .route-stop-div-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .route-stop-badge {
+    width: 18px;
+    height: 18px;
+    border-width: 1.5px;
+    font-size: 0.64rem;
+  }
+
+  /* Slight vertical stagger so Bombay (3) and Calcutta (4) don't overlap on narrow screens */
+  .route-stop-badge[data-stop="3"] {
+    transform: translateY(8px);
+  }
+
+  .route-stop-badge[data-stop="4"] {
+    transform: translateY(-9px);
   }
 
   .route-legend-head {
@@ -1270,7 +1321,9 @@ select {
   }
 
   .workspace.is-panel-open .map-key-overlay,
-  .workspace.is-panel-open .route-legend {
+  .workspace.is-panel-open .route-legend,
+  .workspace.is-panel-open .whole-world-btn,
+  .workspace.is-route-open .whole-world-btn {
     display: none;
   }
 

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>About — The Story Atlas</title>
-  <meta name="description" content="About The Story Atlas, pin types, location precision, route notes, and how to add books to books.json.">
+  <meta name="description" content="About The Story Atlas, pin types, location precision, route notes, and how to suggest a book.">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 22 30'%3E%3Cpath d='M2 1.5H20V28L11 21.5L2 28V1.5Z' fill='%231D4E89' stroke='%23111111' stroke-width='2'/%3E%3C/svg%3E">
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -45,8 +45,6 @@
 
       <p>
         The Story Atlas maps the settings of novels, novellas, and short stories worldwide.
-        Every entry is loaded directly from <code>books.json</code>, so the site stays static,
-        lightweight, and ready for GitHub Pages.
       </p>
 
       <h2>Reading the map</h2>
@@ -107,28 +105,12 @@
         The segments are approximate lines between cities, not historical shipping lanes or rail tracks.
       </p>
 
-      <h2>Adding a book</h2>
+      <h2>Suggest a book</h2>
       <p>
-        Add an object to the JSON array in <code>books.json</code> with these fields.
-        Leave <code>myNote</code> blank to hide the note section in the book panel.
-        Readers can also send suggestions through the
-        <a href="https://forms.gle/US8uhXsda46FHmXi7" target="_blank" rel="noopener noreferrer">Suggest a book</a> form.
+        Know a novel, novella, or short story that belongs on the map? Send it through the
+        <a href="https://forms.gle/US8uhXsda46FHmXi7" target="_blank" rel="noopener noreferrer">Suggest a book</a>
+        form. Every suggestion is checked before being added.
       </p>
-      <pre class="code-block"><code>{
-  "title": "",
-  "author": "",
-  "year": 1900,
-  "type": "novel",
-  "language": "",
-  "continent": "",
-  "place": "",
-  "lat": 0,
-  "lng": 0,
-  "precision": "approximate",
-  "description": "",
-  "verified": false,
-  "myNote": ""
-}</code></pre>
 
       <h2>Credits</h2>
       <ul class="about-credits">
@@ -136,6 +118,10 @@
         <li>Mapping libraries: <a href="https://leafletjs.com/" target="_blank" rel="noopener noreferrer">Leaflet</a>, <a href="https://github.com/Leaflet/Leaflet.markercluster" target="_blank" rel="noopener noreferrer">Leaflet.markercluster</a>, and <a href="https://maplibre.org/" target="_blank" rel="noopener noreferrer">MapLibre GL</a>.</li>
         <li>Typefaces: <em>Literata</em> and <em>Atkinson Hyperlegible</em> via Google Fonts.</li>
       </ul>
+
+      <p class="about-colophon">
+        Made by a literature lover, with AI assistance, to explore where stories take place.
+      </p>
 
       <p class="about-back">
         <a class="pager-btn" href="index.html">Back to map</a>

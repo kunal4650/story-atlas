@@ -33,7 +33,9 @@
     selectedBookIndex: -1,
     clusterGroup: null,
     routeLayer: null,
+    rasterLayer: null,
     routeVisible: false,
+    wholeWorldMode: false,
     map: null,
     filters: {
       query: "",
@@ -322,7 +324,7 @@
     const minForHeight =
       size.y > 0 ? Math.log2(size.y / (256 * NORMAL_LAT_FRACTION)) : 1;
     const minForWidth = size.x > 0 ? Math.log2(size.x / 256) : 1;
-    return Math.min(4, Math.ceil(Math.max(minForHeight, minForWidth) * 4) / 4);
+    return Math.min(4, Math.ceil(Math.max(minForHeight, minForWidth) * 10) / 10);
   }
 
   function applyMapBoundsMode(routeMode) {
@@ -404,7 +406,7 @@
       zoomControl: true,
       minZoom: 1,
       maxZoom: 18,
-      zoomSnap: 0.25,
+      zoomSnap: 0.1,
       worldCopyJump: false,
       maxBounds: NORMAL_MAX_BOUNDS,
       maxBoundsViscosity: 1.0,
@@ -427,7 +429,7 @@
     });
 
     map.on("resize", () => {
-      if (!state.routeVisible) {
+      if (!state.routeVisible && !state.wholeWorldMode) {
         const minZ = computeNormalMinZoom(map);
         map.setMinZoom(minZ);
         if (map.getZoom() < minZ) {
@@ -436,11 +438,23 @@
       }
     });
 
+    map.on("zoomend", () => {
+      if (state.wholeWorldMode && !state.routeVisible) {
+        const minZ = computeNormalMinZoom(map);
+        if (map.getZoom() >= minZ) {
+          state.wholeWorldMode = false;
+          applyMapBoundsMode(false);
+        }
+      }
+    });
+
     state.clusterGroup = L.markerClusterGroup({
       showCoverageOnHover: false,
       spiderfyOnMaxZoom: true,
       zoomToBoundsOnClick: true,
-      maxClusterRadius: 44,
+      removeOutsideVisibleBounds: false,
+      maxClusterRadius: 72,
+      spiderfyDistanceMultiplier: 1.8,
       iconCreateFunction: createClusterIcon,
       spiderLegPolylineOptions: {
         weight: 1.25,
@@ -494,7 +508,7 @@
         zIndexOffset: 2000,
         icon: L.divIcon({
           className: "route-stop-div-icon",
-          html: `<div class="route-stop-badge${stop.endpoint ? " is-endpoint" : ""}">${escapeHtml(stop.stop)}</div>`,
+          html: `<div class="route-stop-badge${stop.endpoint ? " is-endpoint" : ""}" data-stop="${escapeHtml(stop.stop)}">${escapeHtml(stop.stop)}</div>`,
           iconSize: [24, 24],
           iconAnchor: [12, 12],
         }),
@@ -546,17 +560,27 @@
     state.routeVisible = visible;
     const btn = document.getElementById("route-btn");
     const legend = document.getElementById("route-legend");
+    const mapKey = document.getElementById("map-key");
+    const workspace = document.querySelector(".workspace");
 
     if (btn) btn.setAttribute("aria-pressed", String(visible));
 
     if (!state.map || !state.routeLayer) return;
 
     if (visible) {
-      // Always close the book panel before framing the entire route.
+      // Always close the book panel and exit whole-world mode before framing the route.
       if (state.selectedBookIndex !== -1) {
         closePanel();
       }
+      state.wholeWorldMode = false;
       closeAllTooltips();
+
+      // Hide book pins, clusters, and the pin legend while route view is open.
+      if (state.clusterGroup && state.map.hasLayer(state.clusterGroup)) {
+        state.map.removeLayer(state.clusterGroup);
+      }
+      if (mapKey) mapKey.hidden = true;
+      if (workspace) workspace.classList.add("is-route-open");
 
       applyMapBoundsMode(true);
 
@@ -570,33 +594,46 @@
       const routeBounds = L.latLngBounds(
         EIGHTY_DAYS_ROUTE.map((s) => [s.lat, s.lng])
       );
+      const isPhone = window.innerWidth < DESKTOP_BREAKPOINT;
       const legendHeight = legend ? legend.offsetHeight : 96;
-      const bottomPad = legendHeight + (window.innerWidth < DESKTOP_BREAKPOINT ? 66 : 64);
+      const sidePad = isPhone ? 16 : 28;
+      const topPad = isPhone ? 16 : 36;
+      // On phones, route card sits at bottom: 48px (pin key is hidden), so reserve
+      // its exact occupied space to center all 9 stops between controls and route card.
+      const bottomPad = isPhone ? legendHeight + 48 + 16 : legendHeight + 64;
 
       state.map.fitBounds(routeBounds, {
-        paddingTopLeft: [28, 36],
-        paddingBottomRight: [28, bottomPad],
+        paddingTopLeft: [sidePad, topPad],
+        paddingBottomRight: [sidePad, bottomPad],
         animate: false,
       });
       syncMapSize();
     } else {
+      state.map.stop();
+      const center = state.map.getCenter();
+      const safeLng = normalizeLng(center.lng);
+
       if (legend) legend.hidden = true;
       if (state.map.hasLayer(state.routeLayer)) {
         state.map.removeLayer(state.routeLayer);
       }
+      if (workspace) workspace.classList.remove("is-route-open");
+      if (mapKey) mapKey.hidden = false;
 
-      const center = state.map.getCenter();
-      applyMapBoundsMode(false);
+      // Clear bounds first so moving from route longitudes (e.g., 237°) back into
+      // [-180, 180] lands directly on the same city without premature clamping.
+      state.map.setMaxBounds(null);
       const targetZoom = Math.max(state.map.getZoom(), computeNormalMinZoom(state.map));
-      state.map.setView(
-        [center.lat, normalizeLng(center.lng)],
-        targetZoom,
-        { animate: false }
-      );
+      state.map.setView([center.lat, safeLng], targetZoom, { animate: false });
+      applyMapBoundsMode(false);
       state.map.panInsideBounds(NORMAL_MAX_BOUNDS, { animate: false });
-      if (state.clusterGroup && typeof state.clusterGroup.refreshClusters === "function") {
-        state.clusterGroup.refreshClusters();
+
+      // Re-attach and rebuild markerCluster from scratch so no markers stay stuck
+      // in a stale zoom grid after detaching during route mode.
+      if (state.clusterGroup && !state.map.hasLayer(state.clusterGroup)) {
+        state.map.addLayer(state.clusterGroup);
       }
+      applyFilters({ fit: false });
       syncMapSize();
     }
   }
@@ -770,6 +807,9 @@
     const surpriseBtn = document.getElementById("surprise-btn");
     if (surpriseBtn) surpriseBtn.disabled = shown === 0;
 
+    const wholeWorldBtn = document.getElementById("whole-world-btn");
+    if (wholeWorldBtn) wholeWorldBtn.hidden = shown === 0;
+
     const emptyState = document.getElementById("empty-state");
     if (emptyState) emptyState.hidden = shown > 0;
 
@@ -784,6 +824,8 @@
 
     if (options.fit && bounds.length > 0 && !state.routeVisible) {
       if (!isFiltered && window.innerWidth < DESKTOP_BREAKPOINT) {
+        state.wholeWorldMode = false;
+        applyMapBoundsMode(false);
         setPhoneOpeningView();
       } else {
         state.map.fitBounds(bounds, {
@@ -796,6 +838,8 @@
   }
 
   function clearAllFilters() {
+    if (state.routeVisible) setRouteVisible(false);
+    state.wholeWorldMode = false;
     state.filters = {
       query: "",
       type: "",
@@ -810,6 +854,7 @@
     document.getElementById("filter-language").value = "";
     document.getElementById("filter-year").value = "";
 
+    applyMapBoundsMode(false);
     applyFilters({ fit: true });
   }
 
@@ -822,28 +867,49 @@
     });
   }
 
+  function recenterPhonePin(marker, zoom) {
+    if (!marker || !state.map) return;
+    const targetZoom = Number.isFinite(zoom) ? zoom : state.map.getZoom();
+    const point = state.map.project(marker.getLatLng(), targetZoom);
+    // Bookmark pin anchors at bottom tip (42px below top), so shift map center
+    // ~19px north to center the full ribbon visually inside the upper map pane.
+    const visualCenter = state.map.unproject(
+      L.point(point.x, point.y - 19),
+      targetZoom
+    );
+    state.map.setView(visualCenter, targetZoom, { animate: false });
+    syncMapSize();
+  }
+
   function focusMarkerInVisibleArea(marker) {
     if (!marker || !state.map) return;
 
     const panel = document.getElementById("book-panel");
     const isDesktop = window.innerWidth >= DESKTOP_BREAKPOINT;
-    const targetZoom = Math.max(state.map.getZoom(), 3);
+    const minNormalZoom = computeNormalMinZoom(state.map);
+    const targetZoom = Math.max(state.map.getZoom(), 3, minNormalZoom);
     const latLng = marker.getLatLng();
 
+    if (state.wholeWorldMode) {
+      state.wholeWorldMode = false;
+      applyMapBoundsMode(false);
+    }
+
     const applyPan = () => {
+      const activeZoom = Math.max(state.map.getZoom(), 3, computeNormalMinZoom(state.map));
       if (!isDesktop) {
-        state.map.setView(latLng, targetZoom, { animate: false });
-        syncMapSize();
+        recenterPhonePin(marker, activeZoom);
+        window.requestAnimationFrame(() => recenterPhonePin(marker, activeZoom));
         return;
       }
 
-      const point = state.map.project(latLng, targetZoom);
+      const point = state.map.project(latLng, activeZoom);
       const offsetX = panel && !panel.hidden ? panel.offsetWidth / 2 : 0;
       const targetCenter = state.map.unproject(
         L.point(point.x + offsetX, point.y),
-        targetZoom
+        activeZoom
       );
-      state.map.setView(targetCenter, targetZoom, { animate: true, duration: 0.35 });
+      state.map.setView(targetCenter, activeZoom, { animate: true, duration: 0.35 });
     };
 
     state.clusterGroup.zoomToShowLayer(marker, applyPan);
@@ -875,6 +941,9 @@
 
   function selectBook(bookIndex, options = {}) {
     if (bookIndex < 0 || bookIndex >= state.books.length) return;
+    if (state.routeVisible) {
+      setRouteVisible(false);
+    }
 
     state.selectedBookIndex = bookIndex;
     const book = state.books[bookIndex];
@@ -976,28 +1045,62 @@
     selectBook(chosen, { pan: true });
   }
 
+  function showWholeWorld() {
+    if (!state.map || state.filteredIndices.length === 0) return;
+    if (state.routeVisible) setRouteVisible(false);
+    if (state.selectedBookIndex !== -1) closePanel();
+
+    const bounds = [];
+    state.filteredIndices.forEach((idx) => {
+      const marker = state.markersByBookIndex[idx];
+      if (marker) bounds.push(marker.getLatLng());
+    });
+    if (bounds.length === 0) return;
+
+    state.wholeWorldMode = true;
+    state.map.setMinZoom(0);
+    state.map.setMaxBounds([
+      [-85, -180],
+      [85, 180],
+    ]);
+    state.map.options.maxBoundsViscosity = 0.9;
+    syncMapSize();
+    state.map.fitBounds(L.latLngBounds(bounds), {
+      paddingTopLeft: [36, 52],
+      paddingBottomRight: [36, 80],
+      maxZoom: 5,
+      animate: false,
+    });
+    syncMapSize();
+  }
+
   function bindEvents() {
     document.getElementById("search-input").addEventListener("input", (evt) => {
+      if (state.routeVisible) setRouteVisible(false);
       state.filters.query = evt.target.value.trim().toLowerCase();
       applyFilters({ fit: false });
     });
 
     document.getElementById("filter-type").addEventListener("change", (evt) => {
+      if (state.routeVisible) setRouteVisible(false);
       state.filters.type = evt.target.value;
       applyFilters({ fit: true });
     });
 
     document.getElementById("filter-continent").addEventListener("change", (evt) => {
+      if (state.routeVisible) setRouteVisible(false);
       state.filters.continent = evt.target.value;
       applyFilters({ fit: true });
     });
 
     document.getElementById("filter-language").addEventListener("change", (evt) => {
+      if (state.routeVisible) setRouteVisible(false);
       state.filters.language = evt.target.value;
       applyFilters({ fit: true });
     });
 
     document.getElementById("filter-year").addEventListener("change", (evt) => {
+      if (state.routeVisible) setRouteVisible(false);
       state.filters.year = evt.target.value;
       applyFilters({ fit: true });
     });
@@ -1006,6 +1109,7 @@
     document.getElementById("empty-clear-btn").addEventListener("click", clearAllFilters);
 
     document.getElementById("surprise-btn").addEventListener("click", surpriseMe);
+    document.getElementById("whole-world-btn").addEventListener("click", showWholeWorld);
 
     document.getElementById("route-btn").addEventListener("click", () => {
       setRouteVisible(!state.routeVisible);
@@ -1037,7 +1141,8 @@
       if (state.selectedBookIndex !== -1 && window.innerWidth < DESKTOP_BREAKPOINT) {
         const marker = state.markersByBookIndex[state.selectedBookIndex];
         if (marker && state.map) {
-          state.map.setView(marker.getLatLng(), state.map.getZoom(), { animate: false });
+          recenterPhonePin(marker, state.map.getZoom());
+          window.requestAnimationFrame(() => recenterPhonePin(marker, state.map.getZoom()));
         }
       }
     });
