@@ -101,6 +101,34 @@
         ["hachette.co.uk", "Hachette"],
         ["bloomsbury.com", "Bloomsbury"],
         ["groveatlantic.com", "Grove Atlantic"],
+        ["theguardian.com", "The Guardian"],
+        ["thehindu.com", "The Hindu"],
+        ["cambridge.org", "Cambridge University Press"],
+        ["ucpress.edu", "University of California Press"],
+        ["europaeditions.com", "Europa Editions"],
+        ["hachettebookgroup.com", "Hachette Book Group"],
+        ["seagullbooks.org", "Seagull Books"],
+        ["waveland.com", "Waveland Press"],
+        ["zerodegreepublishing.com", "Zero Degree Publishing"],
+        ["hrdc.gujaratuniversity.ac.in", "Gujarat University"],
+        ["marxists.org", "Marxists Internet Archive"],
+        ["bhartiyaheritage.org", "Bhartiya Heritage"],
+        ["complete-review.com", "Complete Review"],
+        ["themodernnovel.org", "The Modern Novel"],
+        ["pshares.org", "Ploughshares"],
+        ["parabaas.com", "Parabaas"],
+        ["readingindia.net", "Reading India"],
+        ["ojs.library.dal.ca", "Dalhousie Review"],
+        ["englishjournals.com", "International Journal of English Research"],
+        ["englishjournal.net", "International Journal of English Literature"],
+        ["mozhispaces.in", "Mozhi Spaces"],
+        ["livehistoryindia.com", "Live History India"],
+        ["universitiespress.com", "Universities Press"],
+        ["rajdhanicollege.ac.in", "Rajdhani College"],
+        ["myvedant.com", "MyVedant"],
+        ["ucd.ie", "University College Dublin"],
+        ["narasinhaduttcollege.edu.in", "Narasinha Dutt College"],
+        ["ijnrd.org", "IJNRD"],
       ];
       for (const [domain, label] of labels) {
         if (host === domain || host.endsWith("." + domain)) {
@@ -1079,6 +1107,19 @@
 
     document.getElementById("panel-continent").textContent = book.continent || "—";
 
+    const countryRow = document.getElementById("row-country");
+    const countryEl = document.getElementById("panel-country");
+    const countryText = typeof book.country === "string" ? book.country.trim() : "";
+    if (countryRow && countryEl) {
+      if (countryText) {
+        countryEl.textContent = countryText;
+        countryRow.hidden = false;
+      } else {
+        countryEl.textContent = "";
+        countryRow.hidden = true;
+      }
+    }
+
     const stateRow = document.getElementById("row-state");
     const stateEl = document.getElementById("panel-state");
     const stateText = typeof book.state === "string" ? book.state.trim() : "";
@@ -1099,31 +1140,36 @@
     precisionEl.textContent = formatPrecisionSentence(precisionVal);
     precisionEl.setAttribute("data-precision", precisionVal);
 
-    const sourceRow = document.getElementById("row-source");
-    const sourceLink = document.getElementById("panel-source-link");
-    const rawSourceUrl = typeof book.sourceUrl === "string" ? book.sourceUrl.trim() : "";
-    let safeSourceUrl = "";
-    if (rawSourceUrl) {
-      try {
-        const parsed = new URL(rawSourceUrl);
-        if (parsed.protocol === "https:" || parsed.protocol === "http:") {
-          safeSourceUrl = parsed.href;
+    function applySourceLink(rowId, linkId, rawValue) {
+      const row = document.getElementById(rowId);
+      const link = document.getElementById(linkId);
+      const rawUrl = typeof rawValue === "string" ? rawValue.trim() : "";
+      let safeUrl = "";
+      if (rawUrl) {
+        try {
+          const parsed = new URL(rawUrl);
+          if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+            safeUrl = parsed.href;
+          }
+        } catch (_) {
+          safeUrl = "";
         }
-      } catch (_) {
-        safeSourceUrl = "";
+      }
+      if (row && link) {
+        if (safeUrl) {
+          link.href = safeUrl;
+          link.textContent = formatSourceLabel(safeUrl);
+          row.hidden = false;
+        } else {
+          link.removeAttribute("href");
+          link.textContent = "";
+          row.hidden = true;
+        }
       }
     }
-    if (sourceRow && sourceLink) {
-      if (safeSourceUrl) {
-        sourceLink.href = safeSourceUrl;
-        sourceLink.textContent = formatSourceLabel(safeSourceUrl);
-        sourceRow.hidden = false;
-      } else {
-        sourceLink.removeAttribute("href");
-        sourceLink.textContent = "";
-        sourceRow.hidden = true;
-      }
-    }
+
+    applySourceLink("row-source", "panel-source-link", book.sourceUrl);
+    applySourceLink("row-translation-source", "panel-translation-source-link", book.translationSourceUrl);
 
     const noteSection = document.getElementById("note-section");
     const noteEl = document.getElementById("panel-note");

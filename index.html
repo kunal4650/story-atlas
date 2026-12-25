@@ -17,7 +17,7 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" crossorigin="">
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" crossorigin="">
 
-  <link rel="stylesheet" href="styles.css?v=2">
+  <link rel="stylesheet" href="styles.css?v=3">
 </head>
 <body>
   <div class="app-shell">
@@ -226,6 +226,10 @@
               <dt>Continent</dt>
               <dd id="panel-continent"></dd>
             </div>
+            <div class="ledger-row" id="row-country" hidden>
+              <dt>Country</dt>
+              <dd id="panel-country"></dd>
+            </div>
             <div class="ledger-row" id="row-state" hidden>
               <dt>State</dt>
               <dd id="panel-state"></dd>
@@ -241,6 +245,10 @@
             <div class="ledger-row" id="row-source" hidden>
               <dt>Source</dt>
               <dd><a id="panel-source-link" target="_blank" rel="noopener noreferrer"></a></dd>
+            </div>
+            <div class="ledger-row" id="row-translation-source" hidden>
+              <dt>Translation source</dt>
+              <dd><a id="panel-translation-source-link" target="_blank" rel="noopener noreferrer"></a></dd>
             </div>
           </dl>
 
@@ -273,6 +281,6 @@
   <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js" crossorigin=""></script>
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js" crossorigin=""></script>
   <script src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.0.22/leaflet-maplibre-gl.js" crossorigin=""></script>
-  <script src="app.js?v=2"></script>
+  <script src="app.js?v=3"></script>
 </body>
 </html>
