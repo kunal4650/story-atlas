@@ -29,6 +29,9 @@
   const PAGE_SIZE = 25;
 
   const state = {
+    manifest: null,
+    chunkCache: new Map(),
+    chunkPromises: new Map(),
     books: [],
     filteredIndices: [],
     markersByBookIndex: [],
@@ -110,7 +113,7 @@
         ["yalebooks.yale.edu", "Yale University Press"],
         ["simonandschuster.com", "Simon & Schuster"],
         ["macmillan.com", "Macmillan"],
-        ["hachette.co.uk", "Hachette"],
+        ["hachette.co.uk", "Hachette UK"],
         ["bloomsbury.com", "Bloomsbury"],
         ["groveatlantic.com", "Grove Atlantic"],
         ["theguardian.com", "The Guardian"],
@@ -142,6 +145,17 @@
         ["ucd.ie", "University College Dublin"],
         ["narasinhaduttcollege.edu.in", "Narasinha Dutt College"],
         ["ijnrd.org", "IJNRD"],
+        ["sinicapodcast.com", "Sinica Podcast"],
+        ["nippon.com", "Nippon.com"],
+        ["thinkindiaquarterly.org", "Think India Quarterly"],
+        ["tezu.ernet.in", "Tezpur University"],
+        ["eco.cofutures.org", "EcoFutures"],
+        ["fac.flinders.edu.au", "Flinders University"],
+        ["interlocutor.co.in", "Interlocutor Journal"],
+        ["goa.fflch.usp.br", "University of São Paulo"],
+        ["anubooks.com", "Anu Books"],
+        ["hetapandit.com", "Heta Pandit"],
+        ["asianreviewofbooks.com", "Asian Review of Books"],
       ];
       for (const [domain, label] of labels) {
         if (host === domain || host.endsWith("." + domain)) {
@@ -774,11 +788,11 @@
     state.bookIndexBySlug = new Map();
 
     state.books.forEach((book, idx) => {
-      const base = makeSlugBase(book);
-      let candidate = base;
+      const base = book._slug ? String(book._slug).trim() : makeSlugBase(book);
+      let candidate = base || "book";
       let counter = 2;
       while (state.bookIndexBySlug.has(candidate)) {
-        candidate = `${base}-${counter}`;
+        candidate = `${base || "book"}-${counter}`;
         counter += 1;
       }
       state.slugByBookIndex[idx] = candidate;
@@ -1592,6 +1606,154 @@
     }
   }
 
+  function applySourceLink(rowId, linkId, rawValue) {
+    const row = document.getElementById(rowId);
+    const link = document.getElementById(linkId);
+    const rawUrl = typeof rawValue === "string" ? rawValue.trim() : "";
+    let safeUrl = "";
+    if (rawUrl) {
+      try {
+        const parsed = new URL(rawUrl);
+        if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+          safeUrl = parsed.href;
+        }
+      } catch (_) {
+        safeUrl = "";
+      }
+    }
+    if (row && link) {
+      if (safeUrl) {
+        link.href = safeUrl;
+        link.textContent = formatSourceLabel(safeUrl);
+        row.hidden = false;
+      } else {
+        link.removeAttribute("href");
+        link.textContent = "";
+        row.hidden = true;
+      }
+    }
+  }
+
+  function renderBookDetails(book, isLoading, failed) {
+    const verifiedStamp = document.getElementById("panel-verified");
+    const descEl = document.getElementById("panel-description");
+    const translatorRow = document.getElementById("row-translator");
+    const translatorEl = document.getElementById("panel-translator");
+    const noteSection = document.getElementById("note-section");
+    const noteEl = document.getElementById("panel-note");
+
+    if (isLoading) {
+      if (verifiedStamp) verifiedStamp.hidden = true;
+      if (descEl) descEl.textContent = "Loading details…";
+      if (translatorRow && translatorEl) {
+        translatorEl.textContent = "";
+        translatorRow.hidden = true;
+      }
+      applySourceLink("row-source", "panel-source-link", "");
+      applySourceLink("row-translation-source", "panel-translation-source-link", "");
+      if (noteEl && noteSection) {
+        noteEl.textContent = "";
+        noteSection.hidden = true;
+      }
+      return;
+    }
+
+    if (failed) {
+      if (verifiedStamp) {
+        verifiedStamp.textContent = "Unverified";
+        verifiedStamp.hidden = false;
+      }
+      if (descEl) descEl.textContent = "Details could not be loaded right now.";
+      return;
+    }
+
+    if (verifiedStamp) {
+      if (book.verified) {
+        verifiedStamp.hidden = true;
+      } else {
+        verifiedStamp.textContent = "Unverified";
+        verifiedStamp.hidden = false;
+      }
+    }
+
+    if (descEl) descEl.textContent = book.description || "";
+
+    const translatorText = typeof book.translator === "string" ? book.translator.trim() : "";
+    if (translatorRow && translatorEl) {
+      if (translatorText) {
+        translatorEl.textContent = translatorText;
+        translatorRow.hidden = false;
+      } else {
+        translatorEl.textContent = "";
+        translatorRow.hidden = true;
+      }
+    }
+
+    applySourceLink("row-source", "panel-source-link", book.sourceUrl);
+    applySourceLink("row-translation-source", "panel-translation-source-link", book.translationSourceUrl);
+
+    const noteText = typeof book.myNote === "string" ? book.myNote.trim() : "";
+    if (noteSection && noteEl) {
+      if (noteText) {
+        noteEl.textContent = noteText;
+        noteSection.hidden = false;
+      } else {
+        noteEl.textContent = "";
+        noteSection.hidden = true;
+      }
+    }
+  }
+
+  function loadChunk(chunkIndex) {
+    if (state.chunkCache.has(chunkIndex)) {
+      return Promise.resolve(state.chunkCache.get(chunkIndex));
+    }
+    if (state.chunkPromises.has(chunkIndex)) {
+      return state.chunkPromises.get(chunkIndex);
+    }
+    const chunks = state.manifest && Array.isArray(state.manifest.chunks) ? state.manifest.chunks : [];
+    const chunkUrl = chunks[chunkIndex];
+    if (!chunkUrl) {
+      return Promise.reject(new Error(`Missing chunk ${chunkIndex}.`));
+    }
+    const promise = fetch(chunkUrl, { cache: "no-store" })
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status} while loading ${chunkUrl}.`);
+        return res.json();
+      })
+      .then((rows) => {
+        if (!Array.isArray(rows)) throw new Error(`${chunkUrl} must contain a JSON array.`);
+        state.chunkCache.set(chunkIndex, rows);
+        state.chunkPromises.delete(chunkIndex);
+        return rows;
+      })
+      .catch((err) => {
+        state.chunkPromises.delete(chunkIndex);
+        throw err;
+      });
+    state.chunkPromises.set(chunkIndex, promise);
+    return promise;
+  }
+
+  function ensureBookDetails(bookIndex) {
+    const book = state.books[bookIndex];
+    if (!book) return Promise.reject(new Error("Unknown book index."));
+    if (book._loaded) return Promise.resolve(book);
+    return loadChunk(book._chunk).then((rows) => {
+      const full = rows[book._itemIndex];
+      if (!full || typeof full !== "object") {
+        throw new Error(`Missing record ${book._itemIndex} in chunk ${book._chunk}.`);
+      }
+      Object.assign(book, full, {
+        _slug: book._slug,
+        _chunk: book._chunk,
+        _itemIndex: book._itemIndex,
+        _loaded: true,
+      });
+      return book;
+    });
+  }
+
   function selectBook(bookIndex, options = {}) {
     if (bookIndex < 0 || bookIndex >= state.books.length) return;
     if (state.routeVisible) {
@@ -1612,15 +1774,6 @@
     );
     document.getElementById("panel-type").textContent = toSentenceCase(book.type);
 
-    const verifiedStamp = document.getElementById("panel-verified");
-    const isVerified = Boolean(book.verified);
-    if (isVerified) {
-      verifiedStamp.hidden = true;
-    } else {
-      verifiedStamp.textContent = "Unverified";
-      verifiedStamp.hidden = false;
-    }
-
     const titleText = String(book.title || "Untitled").trim();
     document.getElementById("panel-title").textContent = titleText;
 
@@ -1640,24 +1793,9 @@
     authorEl.textContent = book.author || "Unknown author";
     authorEl.title = `Show all books by ${book.author || "this author"}`;
 
-    document.getElementById("panel-description").textContent = book.description || "";
     document.getElementById("panel-year").textContent =
       book.year !== undefined && book.year !== null ? String(book.year) : "—";
     document.getElementById("panel-language").textContent = book.language || "—";
-
-    const translatorRow = document.getElementById("row-translator");
-    const translatorEl = document.getElementById("panel-translator");
-    const translatorText = typeof book.translator === "string" ? book.translator.trim() : "";
-    if (translatorRow && translatorEl) {
-      if (translatorText) {
-        translatorEl.textContent = translatorText;
-        translatorRow.hidden = false;
-      } else {
-        translatorEl.textContent = "";
-        translatorRow.hidden = true;
-      }
-    }
-
     document.getElementById("panel-continent").textContent = book.continent || "—";
 
     const countryRow = document.getElementById("row-country");
@@ -1693,36 +1831,21 @@
     precisionEl.textContent = formatPrecisionSentence(precisionVal);
     precisionEl.setAttribute("data-precision", precisionVal);
 
-    function applySourceLink(rowId, linkId, rawValue) {
-      const row = document.getElementById(rowId);
-      const link = document.getElementById(linkId);
-      const rawUrl = typeof rawValue === "string" ? rawValue.trim() : "";
-      let safeUrl = "";
-      if (rawUrl) {
-        try {
-          const parsed = new URL(rawUrl);
-          if (parsed.protocol === "https:" || parsed.protocol === "http:") {
-            safeUrl = parsed.href;
-          }
-        } catch (_) {
-          safeUrl = "";
+    if (book._loaded) {
+      renderBookDetails(book, false, false);
+    } else {
+      renderBookDetails(book, true, false);
+      ensureBookDetails(bookIndex).then(
+        (loadedBook) => {
+          if (state.selectedBookIndex !== bookIndex) return;
+          renderBookDetails(loadedBook, false, false);
+        },
+        () => {
+          if (state.selectedBookIndex !== bookIndex) return;
+          renderBookDetails(book, false, true);
         }
-      }
-      if (row && link) {
-        if (safeUrl) {
-          link.href = safeUrl;
-          link.textContent = formatSourceLabel(safeUrl);
-          row.hidden = false;
-        } else {
-          link.removeAttribute("href");
-          link.textContent = "";
-          row.hidden = true;
-        }
-      }
+      );
     }
-
-    applySourceLink("row-source", "panel-source-link", book.sourceUrl);
-    applySourceLink("row-translation-source", "panel-translation-source-link", book.translationSourceUrl);
 
     const sharedIndices = getSharedPlaceIndices(bookIndex);
     renderRelatedSection(
@@ -1745,17 +1868,6 @@
       bookIndex,
       "author"
     );
-
-    const noteSection = document.getElementById("note-section");
-    const noteEl = document.getElementById("panel-note");
-    const noteText = typeof book.myNote === "string" ? book.myNote.trim() : "";
-    if (noteText) {
-      noteEl.textContent = noteText;
-      noteSection.hidden = false;
-    } else {
-      noteEl.textContent = "";
-      noteSection.hidden = true;
-    }
 
     const showMapBtn = document.getElementById("panel-show-map");
     if (showMapBtn) showMapBtn.hidden = state.viewMode !== "list";
@@ -2039,15 +2151,56 @@
 
   async function loadBooks() {
     try {
-      const response = await fetch("books.json", { cache: "no-store" });
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status} while loading books.json.`);
+      const manifestRes = await fetch("data/manifest.json", { cache: "no-store" });
+      if (!manifestRes.ok) {
+        throw new Error(`HTTP ${manifestRes.status} while loading data/manifest.json.`);
       }
-      const data = await response.json();
-      if (!Array.isArray(data)) {
-        throw new Error("books.json must contain a JSON array of book objects.");
+      const manifest = await manifestRes.json();
+      if (
+        !manifest ||
+        typeof manifest !== "object" ||
+        !manifest.indexUrl ||
+        !Array.isArray(manifest.chunks)
+      ) {
+        throw new Error("data/manifest.json is missing indexUrl or chunks.");
       }
-      state.books = data;
+      state.manifest = manifest;
+
+      const indexRes = await fetch(manifest.indexUrl, { cache: "no-store" });
+      if (!indexRes.ok) {
+        throw new Error(`HTTP ${indexRes.status} while loading ${manifest.indexUrl}.`);
+      }
+      const indexRows = await indexRes.json();
+      if (!Array.isArray(indexRows)) {
+        throw new Error(`${manifest.indexUrl} must contain a JSON array.`);
+      }
+
+      state.books = indexRows.map((row) => ({
+        _slug: String(row.s || ""),
+        _chunk: Number.isInteger(row.ch) ? row.ch : 0,
+        _itemIndex: Number.isInteger(row.i) ? row.i : 0,
+        _loaded: false,
+        title: row.t || "",
+        originalTitle: row.o || "",
+        author: row.a || "",
+        translator: "",
+        year: row.y,
+        type: row.ty || "",
+        language: row.l || "",
+        continent: row.c || "",
+        country: row.co || "",
+        state: row.st || "",
+        place: row.p || "",
+        lat: row.lat,
+        lng: row.lng,
+        precision: row.pr || "approximate",
+        description: "",
+        sourceUrl: "",
+        translationSourceUrl: "",
+        verified: false,
+        myNote: "",
+      }));
+
       buildSlugIndex();
       populateFilterOptions();
       buildMarkers();
@@ -2062,8 +2215,8 @@
     } catch (err) {
       showLoadError(
         err instanceof Error
-          ? `${err.message} Serve this folder over HTTP (for example, GitHub Pages or python3 -m http.server).`
-          : "Serve this folder over HTTP (for example, GitHub Pages or python3 -m http.server)."
+          ? `${err.message} Check that the atlas data files are available over HTTP.`
+          : "Check that the atlas data files are available over HTTP."
       );
     }
   }
