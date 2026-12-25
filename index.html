@@ -17,7 +17,7 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" crossorigin="">
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" crossorigin="">
 
-  <link rel="stylesheet" href="styles.css?v=3">
+  <link rel="stylesheet" href="styles.css?v=4">
 </head>
 <body>
   <div class="app-shell">
@@ -53,6 +53,11 @@
           >
         </div>
 
+        <div class="view-toggle" role="group" aria-label="View mode">
+          <button type="button" id="view-map-btn" class="view-toggle-btn" aria-pressed="true">Map</button>
+          <button type="button" id="view-list-btn" class="view-toggle-btn" aria-pressed="false">List</button>
+        </div>
+
         <button
           type="button"
           id="filters-toggle"
@@ -76,6 +81,16 @@
         >
           Eighty days route
         </button>
+
+        <span id="author-filter-chip" class="author-filter-chip" hidden>
+          <span id="author-filter-chip-label" class="author-filter-chip-label"></span>
+          <button
+            type="button"
+            id="author-filter-clear"
+            class="author-filter-clear"
+            aria-label="Clear author filter"
+          >&times;</button>
+        </span>
       </div>
 
       <div class="filters-drawer" id="filters-drawer">
@@ -101,6 +116,13 @@
         </div>
 
         <div class="filter-group">
+          <label for="filter-state" class="filter-label">State (India)</label>
+          <select id="filter-state" class="filter-select">
+            <option value="">All states</option>
+          </select>
+        </div>
+
+        <div class="filter-group">
           <label for="filter-year" class="filter-label">Year</label>
           <select id="filter-year" class="filter-select">
             <option value="">All years</option>
@@ -115,6 +137,65 @@
 
     <main class="workspace">
       <div id="map" class="atlas-map" role="region" aria-label="World map of literary settings"></div>
+
+      <section id="list-view" class="list-view" aria-label="Book list view" hidden>
+        <div class="list-toolbar">
+          <p id="list-summary" class="list-summary tabular" aria-live="polite"></p>
+          <div class="list-mobile-sort">
+            <label for="list-sort-select" class="filter-label">Sort by</label>
+            <select id="list-sort-select" class="filter-select">
+              <option value="title:asc">Title (A–Z)</option>
+              <option value="title:desc">Title (Z–A)</option>
+              <option value="author:asc">Author (A–Z)</option>
+              <option value="author:desc">Author (Z–A)</option>
+              <option value="year:asc">Year (oldest)</option>
+              <option value="year:desc">Year (newest)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="list-scroll" id="list-scroll">
+          <table class="ledger-table" id="list-table">
+            <thead>
+              <tr>
+                <th scope="col" aria-sort="ascending" id="sort-th-title">
+                  <button type="button" class="sort-btn" data-sort="title">
+                    <span>Title</span>
+                    <span class="sort-indicator" aria-hidden="true">↑</span>
+                  </button>
+                </th>
+                <th scope="col" aria-sort="none" id="sort-th-author">
+                  <button type="button" class="sort-btn" data-sort="author">
+                    <span>Author</span>
+                    <span class="sort-indicator" aria-hidden="true"></span>
+                  </button>
+                </th>
+                <th scope="col" aria-sort="none" id="sort-th-year" class="col-year">
+                  <button type="button" class="sort-btn" data-sort="year">
+                    <span>Year</span>
+                    <span class="sort-indicator" aria-hidden="true"></span>
+                  </button>
+                </th>
+                <th scope="col" class="col-place">Place</th>
+                <th scope="col" class="col-language">Language</th>
+                <th scope="col" class="col-type">Type</th>
+              </tr>
+            </thead>
+            <tbody id="list-tbody"></tbody>
+          </table>
+
+          <div id="list-empty" class="list-empty" hidden>
+            <p class="empty-state-title">No books match your search or filters.</p>
+            <button type="button" id="list-empty-clear-btn" class="control-btn">Clear filters</button>
+          </div>
+        </div>
+
+        <footer class="list-pager" id="list-pager">
+          <button type="button" id="list-prev-btn" class="pager-btn">Previous</button>
+          <span id="list-page-status" class="panel-index tabular"></span>
+          <button type="button" id="list-next-btn" class="pager-btn">Next</button>
+        </footer>
+      </section>
 
       <button type="button" id="whole-world-btn" class="whole-world-btn">Whole world</button>
 
@@ -204,7 +285,9 @@
           <header class="book-header">
             <h2 class="book-title"><span id="panel-title"></span></h2>
             <p class="book-original-title" id="panel-original-title" hidden></p>
-            <p class="book-author" id="panel-author"></p>
+            <p class="book-author">
+              <button type="button" id="panel-author" class="author-link-btn"></button>
+            </p>
           </header>
 
           <p class="book-description" id="panel-description"></p>
@@ -252,12 +335,24 @@
             </div>
           </dl>
 
+          <section id="shared-place-section" class="related-section" aria-labelledby="shared-place-heading" hidden>
+            <h3 id="shared-place-heading" class="related-heading"></h3>
+            <ul id="shared-place-list" class="related-list"></ul>
+          </section>
+
+          <section id="author-books-section" class="related-section" aria-labelledby="author-books-heading" hidden>
+            <h3 id="author-books-heading" class="related-heading"></h3>
+            <ul id="author-books-list" class="related-list"></ul>
+          </section>
+
           <section id="note-section" class="note-section" aria-labelledby="note-label" hidden>
             <h3 id="note-label" class="note-label">My note</h3>
             <p id="panel-note" class="note-readonly"></p>
           </section>
 
-          <p class="panel-report-row">
+          <div class="panel-report-row">
+            <button type="button" id="panel-copy-link" class="panel-action-link">Copy link</button>
+            <button type="button" id="panel-show-map" class="panel-action-link" hidden>Show on map</button>
             <a
               id="panel-report-error"
               class="panel-report-link"
@@ -265,7 +360,8 @@
               target="_blank"
               rel="noopener noreferrer"
             >Report an error</a>
-          </p>
+          </div>
+          <p id="panel-copy-status" class="panel-copy-status" role="status" aria-live="polite" hidden></p>
         </div>
 
         <footer class="panel-footer">
@@ -281,6 +377,6 @@
   <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js" crossorigin=""></script>
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js" crossorigin=""></script>
   <script src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.0.22/leaflet-maplibre-gl.js" crossorigin=""></script>
-  <script src="app.js?v=3"></script>
+  <script src="app.js?v=4"></script>
 </body>
 </html>

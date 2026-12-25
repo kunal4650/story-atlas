@@ -26,23 +26,35 @@
     { id: "2000-plus", label: "2000 and later", test: (y) => y >= 2000 },
   ];
 
+  const PAGE_SIZE = 25;
+
   const state = {
     books: [],
     filteredIndices: [],
     markersByBookIndex: [],
+    slugByBookIndex: [],
+    bookIndexBySlug: new Map(),
     selectedBookIndex: -1,
     clusterGroup: null,
     routeLayer: null,
     rasterLayer: null,
     routeVisible: false,
     wholeWorldMode: false,
+    viewMode: "map",
+    listPage: 1,
+    listSort: { field: "title", dir: "asc" },
+    pendingMapFit: false,
+    searchDebounceTimer: null,
+    copyStatusTimer: null,
     map: null,
     filters: {
       query: "",
       type: "",
       continent: "",
       language: "",
+      state: "",
       year: "",
+      author: "",
     },
   };
 
@@ -105,6 +117,7 @@
         ["thehindu.com", "The Hindu"],
         ["cambridge.org", "Cambridge University Press"],
         ["ucpress.edu", "University of California Press"],
+        ["educationaboutasia.org", "Education About Asia"],
         ["europaeditions.com", "Europa Editions"],
         ["hachettebookgroup.com", "Hachette Book Group"],
         ["seagullbooks.org", "Seagull Books"],
@@ -303,7 +316,7 @@
         paint["background-color"] = "#FFFFFF";
       } else if (id === "water") {
         paint["fill-color"] = "#B2D2EA";
-        paint["fill-outline-color"] = "#6E9FC4";
+        paint["fill-outline-color"] = "#B2D2EA";
       } else if (id === "waterway") {
         paint["line-color"] = "#95BDD9";
       } else if (
@@ -556,7 +569,8 @@
       spiderfyOnMaxZoom: true,
       zoomToBoundsOnClick: true,
       removeOutsideVisibleBounds: false,
-      maxClusterRadius: (zoom) => (zoom <= 3 ? 96 : zoom <= 4 ? 72 : 58),
+      maxClusterRadius: (zoom) =>
+        zoom <= 2.7 ? 124 : zoom <= 3.5 ? 102 : zoom <= 4.5 ? 78 : 60,
       spiderfyDistanceMultiplier: 1.8,
       iconCreateFunction: createClusterIcon,
       spiderLegPolylineOptions: {
@@ -660,6 +674,9 @@
   }
 
   function setRouteVisible(visible) {
+    if (visible && state.viewMode === "list") {
+      setViewMode("map", { fit: false });
+    }
     state.routeVisible = visible;
     const btn = document.getElementById("route-btn");
     const legend = document.getElementById("route-legend");
@@ -721,7 +738,7 @@
         state.map.removeLayer(state.routeLayer);
       }
       if (workspace) workspace.classList.remove("is-route-open");
-      if (mapKey) mapKey.hidden = false;
+      if (mapKey && state.viewMode === "map") mapKey.hidden = false;
 
       // Clear bounds first so moving from route longitudes (e.g., 237°) back into
       // [-180, 180] lands directly on the same city without premature clamping.
@@ -736,8 +753,70 @@
       if (state.clusterGroup && !state.map.hasLayer(state.clusterGroup)) {
         state.map.addLayer(state.clusterGroup);
       }
-      applyFilters({ fit: false });
+      applyFilters({ fit: false, resetPage: false });
       syncMapSize();
+    }
+  }
+
+  function makeSlugBase(book) {
+    const raw = `${book.title || "book"} ${book.author || ""}`.trim();
+    const folded = raw
+      .normalize("NFKD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "");
+    return folded || "book";
+  }
+
+  function buildSlugIndex() {
+    state.slugByBookIndex = [];
+    state.bookIndexBySlug = new Map();
+
+    state.books.forEach((book, idx) => {
+      const base = makeSlugBase(book);
+      let candidate = base;
+      let counter = 2;
+      while (state.bookIndexBySlug.has(candidate)) {
+        candidate = `${base}-${counter}`;
+        counter += 1;
+      }
+      state.slugByBookIndex[idx] = candidate;
+      state.bookIndexBySlug.set(candidate, idx);
+    });
+  }
+
+  function readBookSlugFromUrl() {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const fromQuery = (params.get("book") || "").trim();
+      if (fromQuery) return fromQuery;
+
+      const hash = window.location.hash || "";
+      if (hash.startsWith("#book=")) {
+        return decodeURIComponent(hash.slice(6)).trim();
+      }
+    } catch (_) {
+      return "";
+    }
+    return "";
+  }
+
+  function syncUrlWithBook(bookIndex) {
+    if (!window.history || typeof window.history.replaceState !== "function") return;
+    try {
+      const url = new URL(window.location.href);
+      if (bookIndex >= 0 && state.slugByBookIndex[bookIndex]) {
+        url.searchParams.set("book", state.slugByBookIndex[bookIndex]);
+      } else {
+        url.searchParams.delete("book");
+      }
+      if (url.hash && url.hash.startsWith("#book=")) {
+        url.hash = "";
+      }
+      window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+    } catch (_) {
+      // Ignore history API issues on restricted origins
     }
   }
 
@@ -745,12 +824,14 @@
     const types = new Set();
     const continents = new Set();
     const languages = new Set();
+    const states = new Set();
     const years = [];
 
     state.books.forEach((book) => {
       if (book.type) types.add(String(book.type).trim());
       if (book.continent) continents.add(String(book.continent).trim());
       if (book.language) languages.add(String(book.language).trim());
+      if (book.state) states.add(String(book.state).trim());
       const y = Number(book.year);
       if (Number.isFinite(y)) years.push(y);
     });
@@ -773,6 +854,13 @@
       "filter-language",
       "All languages",
       Array.from(languages).sort((a, b) => a.localeCompare(b)),
+      (v) => ({ value: v, label: v })
+    );
+
+    fillSelect(
+      "filter-state",
+      "All states",
+      Array.from(states).sort((a, b) => a.localeCompare(b)),
       (v) => ({ value: v, label: v })
     );
 
@@ -841,7 +929,7 @@
   }
 
   function bookMatchesFilters(book) {
-    const { query, type, continent, language, year } = state.filters;
+    const { query, type, continent, language, state: stateFilter, year, author } = state.filters;
 
     if (query) {
       const haystack = `${book.title || ""} ${book.originalTitle || ""} ${book.author || ""} ${book.place || ""}`.toLowerCase();
@@ -851,6 +939,8 @@
     if (type && String(book.type || "").trim() !== type) return false;
     if (continent && String(book.continent || "").trim() !== continent) return false;
     if (language && String(book.language || "").trim() !== language) return false;
+    if (stateFilter && String(book.state || "").trim() !== stateFilter) return false;
+    if (author && String(book.author || "").trim() !== author) return false;
 
     if (year) {
       const bucket = YEAR_BUCKETS.find((b) => b.id === year);
@@ -862,8 +952,215 @@
   }
 
   function countActiveDropdownFilters() {
-    const { type, continent, language, year } = state.filters;
-    return [type, continent, language, year].filter(Boolean).length;
+    const { type, continent, language, state: stateFilter, year } = state.filters;
+    return [type, continent, language, stateFilter, year].filter(Boolean).length;
+  }
+
+  function getSortedFilteredIndices() {
+    const { field, dir } = state.listSort;
+    const mult = dir === "desc" ? -1 : 1;
+
+    return [...state.filteredIndices].sort((aIdx, bIdx) => {
+      const a = state.books[aIdx] || {};
+      const b = state.books[bIdx] || {};
+
+      let cmp = 0;
+      if (field === "year") {
+        const ay = Number(a.year);
+        const by = Number(b.year);
+        const aOk = Number.isFinite(ay);
+        const bOk = Number.isFinite(by);
+        if (aOk && bOk) cmp = ay - by;
+        else if (aOk) cmp = -1;
+        else if (bOk) cmp = 1;
+      } else if (field === "author") {
+        cmp = String(a.author || "").localeCompare(String(b.author || ""), "en", {
+          sensitivity: "base",
+        });
+      } else {
+        cmp = String(a.title || "").localeCompare(String(b.title || ""), "en", {
+          sensitivity: "base",
+          numeric: true,
+        });
+      }
+
+      if (cmp === 0) {
+        cmp = String(a.title || "").localeCompare(String(b.title || ""), "en", {
+          sensitivity: "base",
+          numeric: true,
+        });
+        return cmp;
+      }
+      return cmp * mult;
+    });
+  }
+
+  function renderListView() {
+    const tbody = document.getElementById("list-tbody");
+    const summaryEl = document.getElementById("list-summary");
+    const statusEl = document.getElementById("list-page-status");
+    const prevBtn = document.getElementById("list-prev-btn");
+    const nextBtn = document.getElementById("list-next-btn");
+    const tableEl = document.getElementById("list-table");
+    const emptyEl = document.getElementById("list-empty");
+    const pagerEl = document.getElementById("list-pager");
+    const sortSelect = document.getElementById("list-sort-select");
+
+    if (!tbody) return;
+
+    ["title", "author", "year"].forEach((col) => {
+      const th = document.getElementById(`sort-th-${col}`);
+      if (!th) return;
+      const indicator = th.querySelector(".sort-indicator");
+      if (state.listSort.field === col) {
+        th.setAttribute("aria-sort", state.listSort.dir === "asc" ? "ascending" : "descending");
+        if (indicator) indicator.textContent = state.listSort.dir === "asc" ? "↑" : "↓";
+      } else {
+        th.setAttribute("aria-sort", "none");
+        if (indicator) indicator.textContent = "";
+      }
+    });
+
+    if (sortSelect) {
+      const value = `${state.listSort.field}:${state.listSort.dir}`;
+      if (sortSelect.value !== value) sortSelect.value = value;
+    }
+
+    const sorted = getSortedFilteredIndices();
+    const total = sorted.length;
+    const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+    if (state.listPage > totalPages) state.listPage = totalPages;
+    if (state.listPage < 1) state.listPage = 1;
+
+    tbody.innerHTML = "";
+
+    if (total === 0) {
+      if (tableEl) tableEl.hidden = true;
+      if (pagerEl) pagerEl.hidden = true;
+      if (emptyEl) emptyEl.hidden = false;
+      if (summaryEl) summaryEl.textContent = "0 books";
+      return;
+    }
+
+    if (tableEl) tableEl.hidden = false;
+    if (pagerEl) pagerEl.hidden = false;
+    if (emptyEl) emptyEl.hidden = true;
+
+    const start = (state.listPage - 1) * PAGE_SIZE;
+    const end = Math.min(start + PAGE_SIZE, total);
+    const pageIndices = sorted.slice(start, end);
+
+    if (summaryEl) {
+      summaryEl.textContent = `Showing ${start + 1}–${end} of ${total} ${total === 1 ? "book" : "books"}`;
+    }
+    if (statusEl) {
+      statusEl.textContent = `Page ${state.listPage} of ${totalPages} (${total} ${total === 1 ? "book" : "books"})`;
+    }
+    if (prevBtn) prevBtn.disabled = state.listPage <= 1;
+    if (nextBtn) nextBtn.disabled = state.listPage >= totalPages;
+
+    const frag = document.createDocumentFragment();
+    pageIndices.forEach((idx) => {
+      const book = state.books[idx];
+      const tr = document.createElement("tr");
+      if (idx === state.selectedBookIndex) {
+        tr.classList.add("is-selected");
+      }
+
+      const tdTitle = document.createElement("td");
+      tdTitle.className = "cell-title";
+      const titleBtn = document.createElement("button");
+      titleBtn.type = "button";
+      titleBtn.className = "list-title-btn";
+      titleBtn.textContent = book.title || "Untitled";
+      titleBtn.addEventListener("click", () => selectBook(idx, { pan: false }));
+      tdTitle.appendChild(titleBtn);
+
+      const origTitle = typeof book.originalTitle === "string" ? book.originalTitle.trim() : "";
+      if (origTitle && origTitle.toLowerCase() !== String(book.title || "").trim().toLowerCase()) {
+        const origSpan = document.createElement("span");
+        origSpan.className = "list-original-title";
+        origSpan.textContent = origTitle;
+        tdTitle.appendChild(origSpan);
+      }
+
+      const tdAuthor = document.createElement("td");
+      tdAuthor.className = "cell-author";
+      const authorBtn = document.createElement("button");
+      authorBtn.type = "button";
+      authorBtn.className = "author-link-btn";
+      authorBtn.textContent = book.author || "Unknown author";
+      authorBtn.addEventListener("click", () => filterByAuthor(book.author, { keepSelection: false }));
+      tdAuthor.appendChild(authorBtn);
+
+      const tdYear = document.createElement("td");
+      tdYear.className = "cell-year tabular";
+      tdYear.textContent = book.year !== undefined && book.year !== null ? String(book.year) : "—";
+
+      const tdPlace = document.createElement("td");
+      tdPlace.className = "cell-place";
+      const placeStr = String(book.place || "").trim();
+      const countryStr = String(book.country || "").trim();
+      const pLow = placeStr.toLowerCase();
+      const cLow = countryStr.toLowerCase();
+      if (!placeStr) {
+        tdPlace.textContent = countryStr || "—";
+      } else if (!countryStr || pLow === cLow || pLow.endsWith(`, ${cLow}`)) {
+        tdPlace.textContent = placeStr;
+      } else {
+        tdPlace.textContent = `${placeStr}, ${countryStr}`;
+      }
+
+      const tdLang = document.createElement("td");
+      tdLang.className = "cell-language";
+      tdLang.textContent = book.language || "—";
+
+      const tdType = document.createElement("td");
+      tdType.className = "cell-type";
+      const typeSpan = document.createElement("span");
+      typeSpan.className = "list-meta-type";
+      typeSpan.innerHTML = getBookmarkSvg(book.type, "mini", book.precision);
+      const typeText = document.createElement("span");
+      typeText.textContent = toSentenceCase(book.type);
+      typeSpan.appendChild(typeText);
+      tdType.appendChild(typeSpan);
+
+      tr.appendChild(tdTitle);
+      tr.appendChild(tdAuthor);
+      tr.appendChild(tdYear);
+      tr.appendChild(tdPlace);
+      tr.appendChild(tdLang);
+      tr.appendChild(tdType);
+      frag.appendChild(tr);
+    });
+    tbody.appendChild(frag);
+  }
+
+  function fitMapToBounds(bounds, isFiltered) {
+    if (!state.map || bounds.length === 0 || state.routeVisible) return;
+    const isPhone = window.innerWidth < DESKTOP_BREAKPOINT;
+
+    if (!isFiltered) {
+      state.wholeWorldMode = false;
+      applyMapBoundsMode(false);
+      if (isPhone) {
+        setPhoneOpeningView();
+      } else {
+        state.map.setView([22, 12], Math.max(2, computeNormalMinZoom(state.map)), {
+          animate: false,
+        });
+      }
+      return;
+    }
+
+    const panel = document.getElementById("book-panel");
+    const desktopPanelPad = !isPhone && panel && !panel.hidden ? panel.offsetWidth + 32 : 48;
+
+    state.map.fitBounds(L.latLngBounds(bounds), {
+      paddingTopLeft: isPhone ? [44, 56] : [48, 56],
+      paddingBottomRight: isPhone ? [44, 88] : [desktopPanelPad, 56],
+      maxZoom: 5,
+    });
   }
 
   function applyFilters(options = {}) {
@@ -882,10 +1179,15 @@
       }
     });
 
+    if (options.resetPage !== false) {
+      state.listPage = 1;
+    }
+
     const total = state.books.length;
     const shown = state.filteredIndices.length;
+    const activeDrops = countActiveDropdownFilters();
     const isFiltered = Boolean(
-      state.filters.query || countActiveDropdownFilters() > 0
+      state.filters.query || activeDrops > 0 || state.filters.author
     );
 
     const countEl = document.getElementById("book-count");
@@ -898,10 +1200,21 @@
     }
 
     const activeBadge = document.getElementById("filters-active-count");
-    const activeDrops = countActiveDropdownFilters();
     if (activeBadge) {
       activeBadge.textContent = String(activeDrops);
       activeBadge.hidden = activeDrops === 0;
+    }
+
+    const authorChip = document.getElementById("author-filter-chip");
+    const authorChipLabel = document.getElementById("author-filter-chip-label");
+    if (authorChip && authorChipLabel) {
+      if (state.filters.author) {
+        authorChipLabel.textContent = `Author: ${state.filters.author}`;
+        authorChip.hidden = false;
+      } else {
+        authorChipLabel.textContent = "";
+        authorChip.hidden = true;
+      }
     }
 
     const clearBtn = document.getElementById("clear-filters-btn");
@@ -914,7 +1227,7 @@
     if (wholeWorldBtn) wholeWorldBtn.hidden = shown === 0;
 
     const emptyState = document.getElementById("empty-state");
-    if (emptyState) emptyState.hidden = shown > 0;
+    if (emptyState) emptyState.hidden = shown > 0 || state.viewMode === "list";
 
     if (
       state.selectedBookIndex !== -1 &&
@@ -925,40 +1238,127 @@
       updatePanelIndex();
     }
 
-    if (options.fit && bounds.length > 0 && !state.routeVisible) {
-      if (!isFiltered && window.innerWidth < DESKTOP_BREAKPOINT) {
-        state.wholeWorldMode = false;
-        applyMapBoundsMode(false);
-        setPhoneOpeningView();
-      } else {
-        state.map.fitBounds(bounds, {
-          paddingTopLeft: [36, 48],
-          paddingBottomRight: [36, 56],
-          maxZoom: 5,
-        });
+    renderListView();
+
+    if (options.fit && !state.routeVisible) {
+      if (state.viewMode === "list") {
+        state.pendingMapFit = true;
+      } else if (bounds.length > 0) {
+        state.pendingMapFit = false;
+        fitMapToBounds(bounds, isFiltered);
       }
     }
   }
 
-  function clearAllFilters() {
-    if (state.routeVisible) setRouteVisible(false);
-    state.wholeWorldMode = false;
+  function clearFilterInputs() {
+    if (state.searchDebounceTimer) {
+      window.clearTimeout(state.searchDebounceTimer);
+      state.searchDebounceTimer = null;
+    }
     state.filters = {
       query: "",
       type: "",
       continent: "",
       language: "",
+      state: "",
       year: "",
+      author: "",
     };
 
-    document.getElementById("search-input").value = "";
-    document.getElementById("filter-type").value = "";
-    document.getElementById("filter-continent").value = "";
-    document.getElementById("filter-language").value = "";
-    document.getElementById("filter-year").value = "";
+    const ids = [
+      "search-input",
+      "filter-type",
+      "filter-continent",
+      "filter-language",
+      "filter-state",
+      "filter-year",
+    ];
+    ids.forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.value = "";
+    });
+  }
 
+  function clearAllFilters() {
+    if (state.routeVisible) setRouteVisible(false);
+    state.wholeWorldMode = false;
+    clearFilterInputs();
     applyMapBoundsMode(false);
     applyFilters({ fit: true });
+  }
+
+  function filterByAuthor(rawAuthor, options = {}) {
+    const author = String(rawAuthor || "").trim();
+    if (!author) return;
+    if (state.routeVisible) setRouteVisible(false);
+    state.wholeWorldMode = false;
+    clearFilterInputs();
+    state.filters.author = author;
+    applyFilters({ fit: true, resetPage: true });
+    if (state.viewMode === "list") {
+      const listScroll = document.getElementById("list-scroll");
+      if (listScroll) listScroll.scrollTop = 0;
+    }
+    if (options.keepSelection && state.selectedBookIndex !== -1) {
+      updatePanelIndex();
+    }
+  }
+
+  function clearAuthorFilter() {
+    state.filters.author = "";
+    applyFilters({ fit: true });
+  }
+
+  function setViewMode(mode, options = {}) {
+    const next = mode === "list" ? "list" : "map";
+    state.viewMode = next;
+
+    const mapBtn = document.getElementById("view-map-btn");
+    const listBtn = document.getElementById("view-list-btn");
+    const listView = document.getElementById("list-view");
+    const mapKey = document.getElementById("map-key");
+    const workspace = document.querySelector(".workspace");
+    const showMapBtn = document.getElementById("panel-show-map");
+    const emptyState = document.getElementById("empty-state");
+
+    if (mapBtn) mapBtn.setAttribute("aria-pressed", String(next === "map"));
+    if (listBtn) listBtn.setAttribute("aria-pressed", String(next === "list"));
+
+    if (next === "list") {
+      if (state.routeVisible) setRouteVisible(false);
+      closeAllTooltips();
+      if (workspace) workspace.classList.add("is-list-view");
+      if (listView) listView.hidden = false;
+      if (mapKey) mapKey.hidden = true;
+      if (emptyState) emptyState.hidden = true;
+      if (showMapBtn) showMapBtn.hidden = false;
+      renderListView();
+    } else {
+      if (workspace) workspace.classList.remove("is-list-view");
+      if (listView) listView.hidden = true;
+      if (mapKey && !state.routeVisible) mapKey.hidden = false;
+      if (emptyState) emptyState.hidden = state.filteredIndices.length > 0;
+      if (showMapBtn) showMapBtn.hidden = true;
+      syncMapSize();
+
+      if (options.fit !== false) {
+        if (options.focusSelected && state.selectedBookIndex !== -1) {
+          state.pendingMapFit = false;
+          focusMarkerInVisibleArea(state.markersByBookIndex[state.selectedBookIndex]);
+        } else if (state.pendingMapFit) {
+          state.pendingMapFit = false;
+          const bounds = [];
+          state.filteredIndices.forEach((idx) => {
+            const m = state.markersByBookIndex[idx];
+            if (m) bounds.push(m.getLatLng());
+          });
+          const isFiltered = Boolean(
+            state.filters.query || countActiveDropdownFilters() > 0 || state.filters.author
+          );
+          if (bounds.length > 0) fitMapToBounds(bounds, isFiltered);
+        }
+      }
+    }
   }
 
   function refreshMarkerStyles() {
@@ -1032,6 +1432,114 @@
     if (nextBtn) nextBtn.disabled = !multi;
   }
 
+  function getSharedPlaceIndices(bookIndex) {
+    const target = state.books[bookIndex];
+    if (!target) return [];
+    const tLat = Number(target.lat);
+    const tLng = Number(target.lng);
+    const tPlaceKey = `${String(target.place || "").trim().toLowerCase()}|${String(target.country || "").trim().toLowerCase()}`;
+
+    const matches = [];
+    state.books.forEach((other, idx) => {
+      const oLat = Number(other.lat);
+      const oLng = Number(other.lng);
+      const sameCoords =
+        Number.isFinite(tLat) &&
+        Number.isFinite(tLng) &&
+        Number.isFinite(oLat) &&
+        Number.isFinite(oLng) &&
+        Math.abs(oLat - tLat) < 0.001 &&
+        Math.abs(oLng - tLng) < 0.001;
+      const oPlaceKey = `${String(other.place || "").trim().toLowerCase()}|${String(other.country || "").trim().toLowerCase()}`;
+      const samePlace = Boolean(target.place) && oPlaceKey === tPlaceKey;
+      if (sameCoords || samePlace) {
+        matches.push(idx);
+      }
+    });
+
+    return matches.sort((aIdx, bIdx) => {
+      const a = state.books[aIdx];
+      const b = state.books[bIdx];
+      const dy = (Number(a.year) || 0) - (Number(b.year) || 0);
+      if (dy !== 0) return dy;
+      return String(a.title || "").localeCompare(String(b.title || ""), "en", {
+        sensitivity: "base",
+      });
+    });
+  }
+
+  function getAuthorBookIndices(rawAuthor) {
+    const author = String(rawAuthor || "").trim();
+    if (!author) return [];
+    const matches = [];
+    state.books.forEach((book, idx) => {
+      if (String(book.author || "").trim() === author) {
+        matches.push(idx);
+      }
+    });
+    return matches.sort((aIdx, bIdx) => {
+      const a = state.books[aIdx];
+      const b = state.books[bIdx];
+      const dy = (Number(a.year) || 0) - (Number(b.year) || 0);
+      if (dy !== 0) return dy;
+      return String(a.title || "").localeCompare(String(b.title || ""), "en", {
+        sensitivity: "base",
+      });
+    });
+  }
+
+  function renderRelatedSection(sectionId, headingId, listId, headingText, indices, activeBookIndex, mode) {
+    const section = document.getElementById(sectionId);
+    const heading = document.getElementById(headingId);
+    const list = document.getElementById(listId);
+    if (!section || !heading || !list) return;
+
+    if (indices.length < 2) {
+      section.hidden = true;
+      list.innerHTML = "";
+      return;
+    }
+
+    heading.textContent = headingText;
+    list.innerHTML = "";
+    indices.forEach((idx) => {
+      const book = state.books[idx];
+      const li = document.createElement("li");
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "related-item-btn";
+      if (idx === activeBookIndex) {
+        btn.setAttribute("aria-current", "true");
+      }
+
+      const titleSpan = document.createElement("span");
+      titleSpan.className = "related-item-title";
+      titleSpan.textContent = book.title || "Untitled";
+
+      const metaSpan = document.createElement("span");
+      metaSpan.className = "related-item-meta tabular";
+      metaSpan.textContent =
+        mode === "author"
+          ? `${book.year ?? "—"} · ${book.place || "—"}`
+          : `${book.year ?? "—"} · ${book.author || "Unknown author"}`;
+
+      btn.appendChild(titleSpan);
+      btn.appendChild(metaSpan);
+      btn.addEventListener("click", () => {
+        if (!state.filteredIndices.includes(idx)) {
+          clearFilterInputs();
+          applyFilters({ fit: false });
+        }
+        selectBook(idx, { pan: state.viewMode === "map" });
+      });
+
+      li.appendChild(btn);
+      list.appendChild(li);
+    });
+
+    section.hidden = false;
+  }
+
   function syncMapSize() {
     if (state.map) {
       state.map.invalidateSize({ animate: false });
@@ -1039,6 +1547,48 @@
     if (state.glMap) {
       if (typeof state.glMap.resize === "function") state.glMap.resize();
       if (typeof state.glMap.triggerRepaint === "function") state.glMap.triggerRepaint();
+    }
+  }
+
+  function setCopyStatus(message) {
+    const status = document.getElementById("panel-copy-status");
+    if (!status) return;
+    if (state.copyStatusTimer) {
+      window.clearTimeout(state.copyStatusTimer);
+      state.copyStatusTimer = null;
+    }
+    if (!message) {
+      status.textContent = "";
+      status.hidden = true;
+      return;
+    }
+    status.textContent = message;
+    status.hidden = false;
+    state.copyStatusTimer = window.setTimeout(() => {
+      status.textContent = "";
+      status.hidden = true;
+      state.copyStatusTimer = null;
+    }, 2400);
+  }
+
+  function copyCurrentBookLink() {
+    if (state.selectedBookIndex < 0) return;
+    const slug = state.slugByBookIndex[state.selectedBookIndex];
+    if (!slug) return;
+    const url = new URL(window.location.href);
+    url.searchParams.set("book", slug);
+    url.hash = "";
+    const shareUrl = url.toString();
+
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      navigator.clipboard.writeText(shareUrl).then(
+        () => setCopyStatus("Link copied."),
+        () => {
+          window.prompt("Copy this link:", shareUrl);
+        }
+      );
+    } else {
+      window.prompt("Copy this link:", shareUrl);
     }
   }
 
@@ -1086,7 +1636,10 @@
       }
     }
 
-    document.getElementById("panel-author").textContent = book.author || "Unknown author";
+    const authorEl = document.getElementById("panel-author");
+    authorEl.textContent = book.author || "Unknown author";
+    authorEl.title = `Show all books by ${book.author || "this author"}`;
+
     document.getElementById("panel-description").textContent = book.description || "";
     document.getElementById("panel-year").textContent =
       book.year !== undefined && book.year !== null ? String(book.year) : "—";
@@ -1171,6 +1724,28 @@
     applySourceLink("row-source", "panel-source-link", book.sourceUrl);
     applySourceLink("row-translation-source", "panel-translation-source-link", book.translationSourceUrl);
 
+    const sharedIndices = getSharedPlaceIndices(bookIndex);
+    renderRelatedSection(
+      "shared-place-section",
+      "shared-place-heading",
+      "shared-place-list",
+      `Books set in this place (${sharedIndices.length})`,
+      sharedIndices,
+      bookIndex,
+      "place"
+    );
+
+    const authorIndices = getAuthorBookIndices(book.author);
+    renderRelatedSection(
+      "author-books-section",
+      "author-books-heading",
+      "author-books-list",
+      `All books by ${book.author} (${authorIndices.length})`,
+      authorIndices,
+      bookIndex,
+      "author"
+    );
+
     const noteSection = document.getElementById("note-section");
     const noteEl = document.getElementById("panel-note");
     const noteText = typeof book.myNote === "string" ? book.myNote.trim() : "";
@@ -1182,7 +1757,12 @@
       noteSection.hidden = true;
     }
 
+    const showMapBtn = document.getElementById("panel-show-map");
+    if (showMapBtn) showMapBtn.hidden = state.viewMode !== "list";
+    setCopyStatus("");
+
     updatePanelIndex();
+    syncUrlWithBook(bookIndex);
 
     panel.hidden = false;
     panel.setAttribute("aria-hidden", "false");
@@ -1190,10 +1770,13 @@
     if (scrollArea) scrollArea.scrollTop = 0;
 
     refreshMarkerStyles();
+    if (state.viewMode === "list") {
+      renderListView();
+    }
     if (isTouchOrNarrow()) closeAllTooltips();
     syncMapSize();
 
-    if (options.pan !== false) {
+    if (options.pan !== false && state.viewMode === "map") {
       focusMarkerInVisibleArea(state.markersByBookIndex[bookIndex]);
     }
   }
@@ -1210,17 +1793,23 @@
     if (handleLabel) handleLabel.textContent = "Expand";
     workspace.classList.remove("is-panel-open");
     state.selectedBookIndex = -1;
+    setCopyStatus("");
+    syncUrlWithBook(-1);
     refreshMarkerStyles();
+    if (state.viewMode === "list") {
+      renderListView();
+    }
     if (isTouchOrNarrow()) closeAllTooltips();
     syncMapSize();
   }
 
   function stepSelection(delta) {
-    const len = state.filteredIndices.length;
+    const pool = state.viewMode === "list" ? getSortedFilteredIndices() : state.filteredIndices;
+    const len = pool.length;
     if (len === 0) return;
-    const currentPos = state.filteredIndices.indexOf(state.selectedBookIndex);
+    const currentPos = pool.indexOf(state.selectedBookIndex);
     const nextPos = currentPos === -1 ? 0 : (currentPos + delta + len) % len;
-    selectBook(state.filteredIndices[nextPos], { pan: true });
+    selectBook(pool[nextPos], { pan: state.viewMode === "map" });
   }
 
   function surpriseMe() {
@@ -1231,6 +1820,9 @@
       candidates = pool.filter((idx) => idx !== state.selectedBookIndex);
     }
     const chosen = candidates[Math.floor(Math.random() * candidates.length)];
+    if (state.viewMode === "list") {
+      setViewMode("map", { fit: false });
+    }
     selectBook(chosen, { pan: true });
   }
 
@@ -1255,8 +1847,8 @@
     state.map.options.maxBoundsViscosity = 0.9;
     syncMapSize();
     state.map.fitBounds(L.latLngBounds(bounds), {
-      paddingTopLeft: [36, 52],
-      paddingBottomRight: [36, 80],
+      paddingTopLeft: [44, 56],
+      paddingBottomRight: [44, 88],
       maxZoom: 5,
       animate: false,
     });
@@ -1264,10 +1856,28 @@
   }
 
   function bindEvents() {
-    document.getElementById("search-input").addEventListener("input", (evt) => {
+    const searchInput = document.getElementById("search-input");
+    searchInput.addEventListener("input", (evt) => {
       if (state.routeVisible) setRouteVisible(false);
       state.filters.query = evt.target.value.trim().toLowerCase();
-      applyFilters({ fit: false });
+      if (state.searchDebounceTimer) {
+        window.clearTimeout(state.searchDebounceTimer);
+      }
+      state.searchDebounceTimer = window.setTimeout(() => {
+        state.searchDebounceTimer = null;
+        applyFilters({ fit: true });
+      }, 180);
+    });
+
+    searchInput.addEventListener("keydown", (evt) => {
+      if (evt.key === "Enter") {
+        if (state.searchDebounceTimer) {
+          window.clearTimeout(state.searchDebounceTimer);
+          state.searchDebounceTimer = null;
+        }
+        state.filters.query = evt.target.value.trim().toLowerCase();
+        applyFilters({ fit: true });
+      }
     });
 
     document.getElementById("filter-type").addEventListener("change", (evt) => {
@@ -1288,14 +1898,30 @@
       applyFilters({ fit: true });
     });
 
+    document.getElementById("filter-state").addEventListener("change", (evt) => {
+      if (state.routeVisible) setRouteVisible(false);
+      state.filters.state = evt.target.value;
+      applyFilters({ fit: true });
+    });
+
     document.getElementById("filter-year").addEventListener("change", (evt) => {
       if (state.routeVisible) setRouteVisible(false);
       state.filters.year = evt.target.value;
       applyFilters({ fit: true });
     });
 
+    document.getElementById("author-filter-clear").addEventListener("click", clearAuthorFilter);
+
+    document.getElementById("view-map-btn").addEventListener("click", () => {
+      setViewMode("map", { fit: true });
+    });
+    document.getElementById("view-list-btn").addEventListener("click", () => {
+      setViewMode("list");
+    });
+
     document.getElementById("clear-filters-btn").addEventListener("click", clearAllFilters);
     document.getElementById("empty-clear-btn").addEventListener("click", clearAllFilters);
+    document.getElementById("list-empty-clear-btn").addEventListener("click", clearAllFilters);
 
     document.getElementById("surprise-btn").addEventListener("click", surpriseMe);
     document.getElementById("whole-world-btn").addEventListener("click", showWholeWorld);
@@ -1315,6 +1941,59 @@
       window.setTimeout(syncMapSize, 60);
     });
 
+    document.querySelectorAll(".sort-btn[data-sort]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const field = btn.getAttribute("data-sort");
+        if (state.listSort.field === field) {
+          state.listSort.dir = state.listSort.dir === "asc" ? "desc" : "asc";
+        } else {
+          state.listSort = { field, dir: "asc" };
+        }
+        state.listPage = 1;
+        renderListView();
+      });
+    });
+
+    document.getElementById("list-sort-select").addEventListener("change", (evt) => {
+      const [field, dir] = String(evt.target.value || "title:asc").split(":");
+      state.listSort = {
+        field: field === "author" || field === "year" ? field : "title",
+        dir: dir === "desc" ? "desc" : "asc",
+      };
+      state.listPage = 1;
+      renderListView();
+    });
+
+    document.getElementById("list-prev-btn").addEventListener("click", () => {
+      if (state.listPage > 1) {
+        state.listPage -= 1;
+        renderListView();
+        const scroll = document.getElementById("list-scroll");
+        if (scroll) scroll.scrollTop = 0;
+      }
+    });
+
+    document.getElementById("list-next-btn").addEventListener("click", () => {
+      const totalPages = Math.max(1, Math.ceil(state.filteredIndices.length / PAGE_SIZE));
+      if (state.listPage < totalPages) {
+        state.listPage += 1;
+        renderListView();
+        const scroll = document.getElementById("list-scroll");
+        if (scroll) scroll.scrollTop = 0;
+      }
+    });
+
+    document.getElementById("panel-author").addEventListener("click", () => {
+      if (state.selectedBookIndex >= 0 && state.books[state.selectedBookIndex]) {
+        filterByAuthor(state.books[state.selectedBookIndex].author, { keepSelection: true });
+      }
+    });
+
+    document.getElementById("panel-copy-link").addEventListener("click", copyCurrentBookLink);
+    document.getElementById("panel-show-map").addEventListener("click", () => {
+      setViewMode("map", { fit: true, focusSelected: true });
+    });
+
     document.getElementById("panel-close").addEventListener("click", closePanel);
     document.getElementById("panel-prev").addEventListener("click", () => stepSelection(-1));
     document.getElementById("panel-next").addEventListener("click", () => stepSelection(1));
@@ -1329,7 +2008,7 @@
       syncMapSize();
       if (state.selectedBookIndex !== -1 && window.innerWidth < DESKTOP_BREAKPOINT) {
         const marker = state.markersByBookIndex[state.selectedBookIndex];
-        if (marker && state.map) {
+        if (marker && state.map && state.viewMode === "map") {
           recenterPhonePin(marker, state.map.getZoom());
           window.requestAnimationFrame(() => recenterPhonePin(marker, state.map.getZoom()));
         }
@@ -1369,9 +2048,17 @@
         throw new Error("books.json must contain a JSON array of book objects.");
       }
       state.books = data;
+      buildSlugIndex();
       populateFilterOptions();
       buildMarkers();
-      applyFilters({ fit: true });
+
+      const requestedSlug = readBookSlugFromUrl();
+      if (requestedSlug && state.bookIndexBySlug.has(requestedSlug)) {
+        applyFilters({ fit: false });
+        selectBook(state.bookIndexBySlug.get(requestedSlug), { pan: true });
+      } else {
+        applyFilters({ fit: true });
+      }
     } catch (err) {
       showLoadError(
         err instanceof Error
