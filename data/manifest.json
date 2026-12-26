@@ -1,12 +1,14 @@
 {
   "version": 1,
-  "total": 320,
+  "total": 511,
   "chunkSize": 100,
   "indexUrl": "data/index.json",
   "chunks": [
     "data/books-001.json",
     "data/books-002.json",
     "data/books-003.json",
-    "data/books-004.json"
+    "data/books-004.json",
+    "data/books-005.json",
+    "data/books-006.json"
   ]
 }

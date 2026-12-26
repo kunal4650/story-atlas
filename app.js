@@ -40,7 +40,11 @@
     selectedBookIndex: -1,
     clusterGroup: null,
     routeLayer: null,
+    glLayer: null,
     rasterLayer: null,
+    basemapTileErrors: 0,
+    basemapTileLoaded: false,
+    lastTriggerEl: null,
     routeVisible: false,
     wholeWorldMode: false,
     viewMode: "map",
@@ -156,6 +160,25 @@
         ["anubooks.com", "Anu Books"],
         ["hetapandit.com", "Heta Pandit"],
         ["asianreviewofbooks.com", "Asian Review of Books"],
+        ["purplepencilproject.com", "Purple Pencil Project"],
+        ["the-criterion.com", "The Criterion"],
+        ["arcjournals.org", "ARC Journals"],
+        ["scroll.in", "Scroll.in"],
+        ["indianexpress.com", "The Indian Express"],
+        ["deccanherald.com", "Deccan Herald"],
+        ["telegraphindia.com", "The Telegraph"],
+        ["livemint.com", "Mint"],
+        ["digital.library.unt.edu", "UNT Digital Library"],
+        ["imasi.org", "Imasi Foundation"],
+        ["mzu.edu.in", "Mizoram University"],
+        ["egyankosh.ac.in", "eGyanKosh"],
+        ["deepvellum.org", "Deep Vellum"],
+        ["charcopress.com", "Charco Press"],
+        ["pushkinpress.com", "Pushkin Press"],
+        ["archipelagobooks.org", "Archipelago Books"],
+        ["twolinespress.com", "Two Lines Press"],
+        ["andotherstories.org", "And Other Stories"],
+        ["peirenepress.com", "Peirene Press"],
       ];
       for (const [domain, label] of labels) {
         if (host === domain || host.endsWith("." + domain)) {
@@ -492,18 +515,55 @@
     });
   }
 
+  function setMapWarningVisible(visible) {
+    const el = document.getElementById("map-load-warning");
+    if (el) el.hidden = !visible;
+  }
+
+  function clearBasemapLayers() {
+    if (!state.map) return;
+    if (state.glLayer && state.map.hasLayer(state.glLayer)) {
+      state.map.removeLayer(state.glLayer);
+    }
+    state.glLayer = null;
+    state.glMap = null;
+    if (state.rasterLayer && state.map.hasLayer(state.rasterLayer)) {
+      state.map.removeLayer(state.rasterLayer);
+    }
+    state.rasterLayer = null;
+    state.basemapTileErrors = 0;
+    state.basemapTileLoaded = false;
+  }
+
   function addRasterFallback(map) {
+    state.basemapTileErrors = 0;
+    state.basemapTileLoaded = false;
     // OpenStreetMap DE renders blue sea and light land without a grayscale filter.
-    state.rasterLayer = L.tileLayer("https://tile.openstreetmap.de/{z}/{x}/{y}.png", {
+    const layer = L.tileLayer("https://tile.openstreetmap.de/{z}/{x}/{y}.png", {
       attribution:
         '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
       maxZoom: 18,
       noWrap: !state.routeVisible,
       bounds: state.routeVisible ? undefined : NORMAL_MAX_BOUNDS,
-    }).addTo(map);
+    });
+    layer.on("tileload", () => {
+      state.basemapTileLoaded = true;
+      state.basemapTileErrors = 0;
+      setMapWarningVisible(false);
+    });
+    layer.on("tileerror", () => {
+      state.basemapTileErrors += 1;
+      if (!state.basemapTileLoaded && state.basemapTileErrors >= 3) {
+        setMapWarningVisible(true);
+      }
+    });
+    layer.addTo(map);
+    state.rasterLayer = layer;
   }
 
   async function initBasemap(map) {
+    clearBasemapLayers();
+    setMapWarningVisible(false);
     if (typeof L.maplibreGL === "function" && hasWebGL()) {
       try {
         const res = await fetch(OPENFREEMAP_STYLE_URL);
@@ -522,7 +582,18 @@
           attribution:
             '&copy; <a href="https://openfreemap.org/">OpenFreeMap</a> &copy; <a href="https://www.openmaptiles.org/">OpenMapTiles</a> &middot; Data from <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
         }).addTo(map);
+        state.glLayer = glLayer;
         state.glMap = typeof glLayer.getMaplibreMap === "function" ? glLayer.getMaplibreMap() : null;
+        if (state.glMap && typeof state.glMap.on === "function") {
+          let glErrors = 0;
+          state.glMap.on("load", () => setMapWarningVisible(false));
+          state.glMap.on("error", () => {
+            glErrors += 1;
+            if (glErrors >= 3 && !state.basemapTileLoaded) {
+              setMapWarningVisible(true);
+            }
+          });
+        }
         return;
       } catch (_) {
         // Fall through to free raster OpenStreetMap tiles
@@ -1637,6 +1708,7 @@
   function renderBookDetails(book, isLoading, failed) {
     const verifiedStamp = document.getElementById("panel-verified");
     const descEl = document.getElementById("panel-description");
+    const detailErrEl = document.getElementById("panel-detail-error");
     const translatorRow = document.getElementById("row-translator");
     const translatorEl = document.getElementById("panel-translator");
     const noteSection = document.getElementById("note-section");
@@ -1644,7 +1716,11 @@
 
     if (isLoading) {
       if (verifiedStamp) verifiedStamp.hidden = true;
-      if (descEl) descEl.textContent = "Loading details…";
+      if (detailErrEl) detailErrEl.hidden = true;
+      if (descEl) {
+        descEl.textContent = "Loading details…";
+        descEl.hidden = false;
+      }
       if (translatorRow && translatorEl) {
         translatorEl.textContent = "";
         translatorRow.hidden = true;
@@ -1663,8 +1739,20 @@
         verifiedStamp.textContent = "Unverified";
         verifiedStamp.hidden = false;
       }
-      if (descEl) descEl.textContent = "Details could not be loaded right now.";
+      if (descEl) {
+        descEl.textContent = "";
+        descEl.hidden = true;
+      }
+      if (detailErrEl) detailErrEl.hidden = false;
       return;
+    }
+
+    if (detailErrEl) detailErrEl.hidden = true;
+    if (descEl) descEl.hidden = false;
+
+    const precisionNoteEl = document.getElementById("panel-precision-note");
+    if (precisionNoteEl) {
+      precisionNoteEl.hidden = !Boolean(book.illustrative);
     }
 
     if (verifiedStamp) {
@@ -1756,9 +1844,15 @@
 
   function selectBook(bookIndex, options = {}) {
     if (bookIndex < 0 || bookIndex >= state.books.length) return;
+    if (state.selectedBookIndex === -1 && document.activeElement && document.activeElement !== document.body) {
+      state.lastTriggerEl = document.activeElement;
+    }
     if (state.routeVisible) {
       setRouteVisible(false);
     }
+
+    const brokenNotice = document.getElementById("broken-link-notice");
+    if (brokenNotice) brokenNotice.hidden = true;
 
     state.selectedBookIndex = bookIndex;
     const book = state.books[bookIndex];
@@ -1830,6 +1924,11 @@
     const precisionVal = String(book.precision || "approximate").trim().toLowerCase();
     precisionEl.textContent = formatPrecisionSentence(precisionVal);
     precisionEl.setAttribute("data-precision", precisionVal);
+
+    const precisionNoteEl = document.getElementById("panel-precision-note");
+    if (precisionNoteEl) {
+      precisionNoteEl.hidden = !Boolean(book.illustrative);
+    }
 
     if (book._loaded) {
       renderBookDetails(book, false, false);
@@ -1913,6 +2012,15 @@
     }
     if (isTouchOrNarrow()) closeAllTooltips();
     syncMapSize();
+
+    if (state.lastTriggerEl && state.lastTriggerEl.isConnected && typeof state.lastTriggerEl.focus === "function") {
+      try {
+        state.lastTriggerEl.focus();
+      } catch (_) {
+        // Ignore if element is no longer focusable
+      }
+    }
+    state.lastTriggerEl = null;
   }
 
   function stepSelection(delta) {
@@ -2127,17 +2235,84 @@
       }
     });
 
+    const loadRetryBtn = document.getElementById("load-retry-btn");
+    if (loadRetryBtn) {
+      loadRetryBtn.addEventListener("click", () => {
+        hideLoadError();
+        const countEl = document.getElementById("book-count");
+        if (countEl) countEl.textContent = "Loading…";
+        loadBooks();
+      });
+    }
+
+    const mapRetryBtn = document.getElementById("map-retry-btn");
+    if (mapRetryBtn) {
+      mapRetryBtn.addEventListener("click", () => {
+        if (state.map) initBasemap(state.map);
+      });
+    }
+
+    const brokenLinkHomeBtn = document.getElementById("broken-link-home");
+    if (brokenLinkHomeBtn) {
+      brokenLinkHomeBtn.addEventListener("click", () => {
+        const notice = document.getElementById("broken-link-notice");
+        if (notice) notice.hidden = true;
+        syncUrlWithBook(-1);
+        applyFilters({ fit: true });
+      });
+    }
+
+    const detailRetryBtn = document.getElementById("panel-detail-retry");
+    if (detailRetryBtn) {
+      detailRetryBtn.addEventListener("click", () => {
+        const idx = state.selectedBookIndex;
+        if (idx < 0 || idx >= state.books.length) return;
+        const book = state.books[idx];
+        renderBookDetails(book, true, false);
+        ensureBookDetails(idx).then(
+          (loadedBook) => {
+            if (state.selectedBookIndex !== idx) return;
+            renderBookDetails(loadedBook, false, false);
+          },
+          () => {
+            if (state.selectedBookIndex !== idx) return;
+            renderBookDetails(book, false, true);
+          }
+        );
+      });
+    }
+
     document.addEventListener("keydown", (evt) => {
       const activeTag = document.activeElement ? document.activeElement.tagName : "";
       const isTyping = activeTag === "INPUT" || activeTag === "SELECT";
 
-      if (evt.key === "Escape" && state.selectedBookIndex !== -1) {
-        closePanel();
+      if (evt.key === "Escape") {
+        const filtersDrawer = document.getElementById("filters-drawer");
+        const filtersToggle = document.getElementById("filters-toggle");
+        if (state.selectedBookIndex !== -1) {
+          closePanel();
+        } else if (state.routeVisible) {
+          setRouteVisible(false);
+          const routeBtn = document.getElementById("route-btn");
+          if (routeBtn) routeBtn.focus();
+        } else if (filtersDrawer && filtersDrawer.classList.contains("is-open")) {
+          filtersDrawer.classList.remove("is-open");
+          if (filtersToggle) {
+            filtersToggle.setAttribute("aria-expanded", "false");
+            filtersToggle.focus();
+          }
+          window.setTimeout(syncMapSize, 60);
+        }
       } else if (!isTyping && state.selectedBookIndex !== -1) {
         if (evt.key === "ArrowLeft") stepSelection(-1);
         else if (evt.key === "ArrowRight") stepSelection(1);
       }
     });
+  }
+
+  function hideLoadError() {
+    const box = document.getElementById("load-error");
+    if (box) box.hidden = true;
   }
 
   function showLoadError(message) {
@@ -2150,6 +2325,7 @@
   }
 
   async function loadBooks() {
+    hideLoadError();
     try {
       const manifestRes = await fetch("data/manifest.json", { cache: "no-store" });
       if (!manifestRes.ok) {
@@ -2194,6 +2370,7 @@
         lat: row.lat,
         lng: row.lng,
         precision: row.pr || "approximate",
+        illustrative: Boolean(row.il),
         description: "",
         sourceUrl: "",
         translationSourceUrl: "",
@@ -2206,11 +2383,16 @@
       buildMarkers();
 
       const requestedSlug = readBookSlugFromUrl();
+      const brokenNotice = document.getElementById("broken-link-notice");
       if (requestedSlug && state.bookIndexBySlug.has(requestedSlug)) {
+        if (brokenNotice) brokenNotice.hidden = true;
         applyFilters({ fit: false });
         selectBook(state.bookIndexBySlug.get(requestedSlug), { pan: true });
       } else {
         applyFilters({ fit: true });
+        if (brokenNotice) {
+          brokenNotice.hidden = !requestedSlug;
+        }
       }
     } catch (err) {
       showLoadError(

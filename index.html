@@ -5,6 +5,18 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>The Story Atlas</title>
   <meta name="description" content="A world map of the settings of novels, novellas, short stories, memoirs, and autobiographies.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://thestoryatlas.pages.dev/">
+  <meta property="og:title" content="The Story Atlas">
+  <meta property="og:description" content="A world map of the settings of novels, novellas, short stories, memoirs, and autobiographies.">
+  <meta property="og:image" content="https://thestoryatlas.pages.dev/og-preview.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="The Story Atlas — a world map of literary settings with bookmark pins for novels, novellas, short stories, and memoirs.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="The Story Atlas">
+  <meta name="twitter:description" content="A world map of the settings of novels, novellas, short stories, memoirs, and autobiographies.">
+  <meta name="twitter:image" content="https://thestoryatlas.pages.dev/og-preview.png">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 22 30'%3E%3Cpath d='M2 1.5H20V28L11 21.5L2 28V1.5Z' fill='%231D4E89' stroke='%23111111' stroke-width='2'/%3E%3C/svg%3E">
 
   <!-- Fonts: Literata (reading), Atkinson Hyperlegible (controls) -->
@@ -17,9 +29,10 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" crossorigin="">
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" crossorigin="">
 
-  <link rel="stylesheet" href="styles.css?v=5">
+  <link rel="stylesheet" href="styles.css?v=6">
 </head>
 <body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
   <div class="app-shell">
     <header class="masthead" id="masthead">
       <div class="masthead-brand">
@@ -135,7 +148,7 @@
       </div>
     </section>
 
-    <main class="workspace">
+    <main class="workspace" id="main-content" tabindex="-1">
       <div id="map" class="atlas-map" role="region" aria-label="World map of literary settings"></div>
 
       <section id="list-view" class="list-view" aria-label="Book list view" hidden>
@@ -242,6 +255,17 @@
       <div id="load-error" class="load-error" role="alert" hidden>
         <p class="load-error-title">Could not load atlas data.</p>
         <p class="load-error-detail" id="load-error-detail"></p>
+        <button type="button" id="load-retry-btn" class="control-btn notice-action-btn">Retry</button>
+      </div>
+
+      <div id="map-load-warning" class="map-load-warning" role="alert" hidden>
+        <span class="notice-inline-text">Map tiles could not load.</span>
+        <button type="button" id="map-retry-btn" class="control-btn notice-action-btn">Retry</button>
+      </div>
+
+      <div id="broken-link-notice" class="broken-link-notice" role="status" aria-live="polite" hidden>
+        <span class="notice-inline-text">That book link could not be found.</span>
+        <button type="button" id="broken-link-home" class="control-btn notice-action-btn">Back to map</button>
       </div>
 
       <aside
@@ -291,6 +315,10 @@
           </header>
 
           <p class="book-description" id="panel-description"></p>
+          <p class="panel-detail-error" id="panel-detail-error" role="alert" hidden>
+            <span>Details could not be loaded right now.</span>
+            <button type="button" id="panel-detail-retry" class="panel-action-link">Retry</button>
+          </p>
 
           <dl class="book-ledger">
             <div class="ledger-row">
@@ -323,7 +351,10 @@
             </div>
             <div class="ledger-row">
               <dt>Precision</dt>
-              <dd><span id="panel-precision" class="precision-text"></span></dd>
+              <dd>
+                <span id="panel-precision" class="precision-text"></span>
+                <span id="panel-precision-note" class="precision-note" hidden>Pin position is illustrative</span>
+              </dd>
             </div>
             <div class="ledger-row" id="row-source" hidden>
               <dt>Source</dt>
@@ -359,7 +390,7 @@
               href="https://forms.gle/L1xMtaPtx2b5DSrAA"
               target="_blank"
               rel="noopener noreferrer"
-            >Report an error</a>
+            >Feedback or error</a>
           </div>
           <p id="panel-copy-status" class="panel-copy-status" role="status" aria-live="polite" hidden></p>
         </div>
@@ -377,6 +408,6 @@
   <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js" crossorigin=""></script>
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js" crossorigin=""></script>
   <script src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.0.22/leaflet-maplibre-gl.js" crossorigin=""></script>
-  <script src="app.js?v=5"></script>
+  <script src="app.js?v=6"></script>
 </body>
 </html>

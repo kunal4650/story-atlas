@@ -40,6 +40,26 @@ select {
 :focus-visible {
   outline: 2px solid var(--sea);
   outline-offset: 2px;
+  box-shadow: 0 0 0 4px var(--yellow);
+}
+
+.skip-link {
+  position: absolute;
+  top: -100px;
+  left: 12px;
+  z-index: 2000;
+  padding: 8px 14px;
+  background: var(--yellow);
+  color: var(--ink);
+  border: 2px solid var(--ink);
+  font-family: var(--font-ui);
+  font-size: 0.88rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.skip-link:focus {
+  top: 10px;
 }
 
 .sr-only {
@@ -199,7 +219,8 @@ select {
 }
 
 .search-input:focus {
-  outline: none;
+  outline: 2px solid var(--sea);
+  outline-offset: 1px;
   border-color: var(--sea);
   box-shadow: inset 3px 0 0 var(--yellow);
 }
@@ -1002,10 +1023,65 @@ select {
 }
 
 .load-error-detail {
-  margin: 0;
+  margin: 0 0 12px;
   font-size: 0.86rem;
   line-height: 1.45;
   color: var(--ink-muted);
+}
+
+.map-load-warning,
+.broken-link-notice {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: min(460px, calc(100% - 28px));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  background: var(--paper);
+  border: 1.5px solid var(--ink);
+  box-shadow: 3px 3px 0 var(--ink);
+  padding: 9px 14px;
+  z-index: 710;
+  font-family: var(--font-ui);
+  font-size: 0.86rem;
+  color: var(--ink);
+}
+
+.map-load-warning[hidden],
+.broken-link-notice[hidden] {
+  display: none;
+}
+
+.notice-inline-text {
+  font-weight: 700;
+}
+
+.notice-action-btn {
+  height: 32px;
+  padding: 0 12px;
+  font-size: 0.82rem;
+}
+
+.panel-detail-error {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin: 0 0 18px;
+  padding: 9px 11px;
+  border: 1.5px solid var(--ink);
+  background: var(--yellow);
+  font-family: var(--font-ui);
+  font-size: 0.84rem;
+  color: var(--ink);
+}
+
+.panel-detail-error[hidden] {
+  display: none;
 }
 
 /* Book Panel — Side drawer on laptop/desktop */
@@ -1232,6 +1308,17 @@ select {
   font-weight: 700;
 }
 
+.precision-note {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.8rem;
+  color: var(--ink-muted);
+}
+
+.precision-note[hidden] {
+  display: none;
+}
+
 /* Shared-Place & Author Books Lists */
 .related-section {
   margin-top: 18px;
@@ -1408,7 +1495,9 @@ select {
 }
 
 .pager-btn:disabled {
-  opacity: 0.45;
+  color: #595959;
+  border-color: #888888;
+  background: #F4F4F2;
   cursor: not-allowed;
 }
 
