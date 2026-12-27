@@ -68,7 +68,15 @@
 
   function normalizeType(rawType) {
     const t = String(rawType || "").trim().toLowerCase();
-    if (t === "novel" || t === "novella" || t === "short story" || t === "memoir") {
+    if (
+      t === "novel" ||
+      t === "novella" ||
+      t === "short story" ||
+      t === "memoir" ||
+      t === "play" ||
+      t === "poem" ||
+      t === "essay"
+    ) {
       return t;
     }
     return "other";
@@ -91,7 +99,14 @@
         ["global.oup.com", "Oxford University Press"],
         ["oup.com", "Oxford University Press"],
         ["britannica.com", "Britannica"],
+        ["standardebooks.org", "Standard Ebooks"],
         ["gutenberg.org", "Project Gutenberg"],
+        ["poetryfoundation.org", "Poetry Foundation"],
+        ["poets.org", "Poets.org"],
+        ["shakespeare.org.uk", "Shakespeare Birthplace Trust"],
+        ["rsc.org.uk", "Royal Shakespeare Company"],
+        ["newworldencyclopedia.org", "New World Encyclopedia"],
+        ["literarymate.pages.dev", "Literary Mate"],
         ["archive.org", "Internet Archive"],
         ["loc.gov", "Library of Congress"],
         ["bl.uk", "British Library"],
@@ -272,6 +287,41 @@
       );
     }
 
+    if (normalized === "play") {
+      const dims = size === "mini" ? 'width="12" height="15"' : 'width="24" height="31"';
+      return (
+        `<svg ${dims} viewBox="0 0 22 28" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">` +
+        `<path d="M2 2H20V11L17.5 13.5L20 16V26H2V16L4.5 13.5L2 11V2Z" fill="#FFFFFF" stroke="#111111" stroke-width="1.8" stroke-linejoin="miter"${dash}/>` +
+        `<polygon points="11,7 15,13.5 11,20 7,13.5" fill="#1D4E89" stroke="#111111" stroke-width="1.2"/>` +
+        `</svg>`
+      );
+    }
+
+    if (normalized === "poem") {
+      const dims = size === "mini" ? 'width="12" height="16"' : 'width="24" height="32"';
+      return (
+        `<svg ${dims} viewBox="0 0 22 29" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">` +
+        `<path d="M2 2H20V20L11 27L2 20V2Z" fill="#1D4E89" stroke="#111111" stroke-width="1.8" stroke-linejoin="miter"${dash}/>` +
+        `<line x1="6" y1="6.5" x2="6" y2="18.5" stroke="#FFE14D" stroke-width="1.8"/>` +
+        `<line x1="9" y1="8.5" x2="16" y2="8.5" stroke="#FFFFFF" stroke-width="1.5"/>` +
+        `<line x1="9" y1="12.5" x2="14" y2="12.5" stroke="#FFFFFF" stroke-width="1.5"/>` +
+        `<line x1="9" y1="16.5" x2="15.5" y2="16.5" stroke="#FFFFFF" stroke-width="1.5"/>` +
+        `</svg>`
+      );
+    }
+
+    if (normalized === "essay") {
+      const dims = size === "mini" ? 'width="13" height="14"' : 'width="25" height="27"';
+      return (
+        `<svg ${dims} viewBox="0 0 22 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">` +
+        `<path d="M2 2H20V22H2V2Z" fill="#FFE14D" stroke="#111111" stroke-width="1.8" stroke-linejoin="miter"${dash}/>` +
+        `<rect x="2.8" y="2.8" width="16.4" height="4.5" fill="#1D4E89"/>` +
+        `<line x1="6" y1="12" x2="16" y2="12" stroke="#111111" stroke-width="1.5"/>` +
+        `<line x1="6" y1="16.5" x2="13.5" y2="16.5" stroke="#111111" stroke-width="1.5"/>` +
+        `</svg>`
+      );
+    }
+
     const dims = size === "mini" ? 'width="12" height="15"' : 'width="24" height="31"';
     return (
       `<svg ${dims} viewBox="0 0 20 26" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">` +
@@ -291,6 +341,9 @@
       novella: { icon: [44, 44], anchor: [22, 39] },
       "short story": { icon: [44, 44], anchor: [22, 36] },
       memoir: { icon: [44, 44], anchor: [22, 40] },
+      play: { icon: [44, 44], anchor: [22, 40] },
+      poem: { icon: [44, 44], anchor: [22, 41] },
+      essay: { icon: [44, 44], anchor: [22, 36] },
       other: { icon: [44, 44], anchor: [22, 39] },
     };
     const spec = sizes[type] || sizes.other;
@@ -1717,9 +1770,10 @@
     }
   }
 
-  function applyReadLink(rawUrlValue, rawLabelValue) {
+  function applyReadLink(rawUrlValue, rawLabelValue, rawNoteValue) {
     const wrap = document.getElementById("panel-read-wrap");
     const link = document.getElementById("panel-read-link");
+    const noteEl = document.getElementById("panel-read-note");
     if (!wrap || !link) return;
     const rawUrl = typeof rawUrlValue === "string" ? rawUrlValue.trim() : "";
     let safeUrl = "";
@@ -1735,12 +1789,26 @@
     }
     if (safeUrl) {
       const customLabel = typeof rawLabelValue === "string" ? rawLabelValue.trim() : "";
+      const noteText = typeof rawNoteValue === "string" ? rawNoteValue.trim() : "";
       link.href = safeUrl;
       link.textContent = customLabel || "Read now";
+      if (noteEl) {
+        if (noteText) {
+          noteEl.textContent = noteText;
+          noteEl.hidden = false;
+        } else {
+          noteEl.textContent = "";
+          noteEl.hidden = true;
+        }
+      }
       wrap.hidden = false;
     } else {
       link.removeAttribute("href");
       link.textContent = "Read now";
+      if (noteEl) {
+        noteEl.textContent = "";
+        noteEl.hidden = true;
+      }
       wrap.hidden = true;
     }
   }
@@ -1757,7 +1825,7 @@
     if (isLoading) {
       if (verifiedStamp) verifiedStamp.hidden = true;
       if (detailErrEl) detailErrEl.hidden = true;
-      applyReadLink("", "");
+      applyReadLink("", "", "");
       if (descEl) {
         descEl.textContent = "Loading details…";
         descEl.hidden = false;
@@ -1780,7 +1848,7 @@
         verifiedStamp.textContent = "Unverified";
         verifiedStamp.hidden = false;
       }
-      applyReadLink("", "");
+      applyReadLink("", "", "");
       if (descEl) {
         descEl.textContent = "";
         descEl.hidden = true;
@@ -1792,7 +1860,7 @@
     if (detailErrEl) detailErrEl.hidden = true;
     if (descEl) descEl.hidden = false;
 
-    applyReadLink(book.readUrl, book.readLabel);
+    applyReadLink(book.readUrl, book.readLabel, book.readNote);
 
     const precisionNoteEl = document.getElementById("panel-precision-note");
     if (precisionNoteEl) {
@@ -2427,6 +2495,7 @@
         translationSourceUrl: "",
         readUrl: "",
         readLabel: "",
+        readNote: "",
         verified: false,
         myNote: "",
       }));

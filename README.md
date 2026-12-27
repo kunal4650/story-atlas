@@ -36,17 +36,19 @@ Each full record uses these fields:
   "translationSourceUrl": "",
   "readUrl": "https://literarymate.pages.dev/read/...",
   "readLabel": "",
+  "readNote": "",
   "verified": false,
   "myNote": ""
 }
 ```
 
-- `type` must be one of: `novel`, `novella`, `short story`, `memoir`.
+- `type` must be one of: `novel`, `novella`, `short story`, `memoir`, `play`, `poem`, `essay`.
 - `precision` must be one of: `exact`, `approximate`, `fictional`.
 - `illustrative` is optional. Set it to `true` only when a fictional pin sits in an illustrative spot and should show "Pin position is illustrative".
 - `state` is used for the India state filter. Leave it `""` for books outside India or when no specific state applies.
 - `readUrl` is optional. Add it only for a confirmed, readable online edition (for example on Literary Mate).
 - `readLabel` is optional. Leave it omitted or `""` to show **Read now**, or set a custom label such as `"Read in Dubliners"` for a story inside a collection.
+- `readNote` is optional. For translated books with a `readUrl`, state which translator's edition the link opens, or `"Read an online edition; the translation may differ from the one listed"` if the reading page does not state it.
 - `verified` starts as `false` (shows **Unverified**). Change it to `true` once you have personally checked the entry.
 - `myNote` is read-only on the site. Leave it `""` to hide the note section.
 

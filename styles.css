@@ -1323,6 +1323,19 @@ select {
   color: var(--ink);
 }
 
+.read-note {
+  display: block;
+  margin: 6px 0 0;
+  font-family: var(--font-ui);
+  font-size: 0.78rem;
+  line-height: 1.38;
+  color: var(--ink-muted);
+}
+
+.read-note[hidden] {
+  display: none;
+}
+
 .book-description {
   margin: 0 0 22px;
   font-family: var(--font-reading);
@@ -1904,8 +1917,9 @@ select {
   .map-key-overlay {
     left: 8px;
     bottom: 44px;
-    padding: 4px 6px;
-    gap: 7px;
+    padding: 4px 7px;
+    gap: 4px 8px;
+    flex-wrap: wrap;
     max-width: calc(100% - 16px);
   }
 
