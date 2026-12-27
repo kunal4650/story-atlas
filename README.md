@@ -34,6 +34,8 @@ Each full record uses these fields:
   "description": "Short original description of the story.",
   "sourceUrl": "https://...",
   "translationSourceUrl": "",
+  "readUrl": "https://literarymate.pages.dev/read/...",
+  "readLabel": "",
   "verified": false,
   "myNote": ""
 }
@@ -43,11 +45,13 @@ Each full record uses these fields:
 - `precision` must be one of: `exact`, `approximate`, `fictional`.
 - `illustrative` is optional. Set it to `true` only when a fictional pin sits in an illustrative spot and should show "Pin position is illustrative".
 - `state` is used for the India state filter. Leave it `""` for books outside India or when no specific state applies.
+- `readUrl` is optional. Add it only for a confirmed, readable online edition (for example on Literary Mate).
+- `readLabel` is optional. Leave it omitted or `""` to show **Read now**, or set a custom label such as `"Read in Dubliners"` for a story inside a collection.
 - `verified` starts as `false` (shows **Unverified**). Change it to `true` once you have personally checked the entry.
 - `myNote` is read-only on the site. Leave it `""` to hide the note section.
 
 Each row in `data/index.json` mirrors the matching book using short keys:
-`s` (URL slug), `t` (title), `o` (originalTitle), `a` (author), `y` (year), `ty` (type), `l` (language), `c` (continent), `co` (country), `st` (state), `p` (place), `lat`, `lng`, `pr` (precision), `il` (`1` if illustrative, omitted otherwise), `ch` (0-based chunk number), `i` (0-based position inside that chunk).
+`s` (URL slug), `t` (title), `o` (originalTitle), `a` (author), `y` (year), `ty` (type), `l` (language), `c` (continent), `co` (country), `st` (state), `p` (place), `lat`, `lng`, `pr` (precision), `il` (`1` if illustrative, omitted otherwise), `r` (`1` if `readUrl` is set, omitted otherwise), `ch` (0-based chunk number), `i` (0-based position inside that chunk).
 
 ## Adding a book
 
@@ -60,11 +64,20 @@ Each row in `data/index.json` mirrors the matching book using short keys:
 7. Update `total` in `data/manifest.json`.
 8. Check that every edited JSON file is valid before publishing.
 
+## Adding a read link
+
+1. Match the work by both **title and author** on the reading site (for example, [literarymate.pages.dev](https://literarymate.pages.dev/)). For a short story, also check collections by the same author (for example, *The Dead* inside *Dubliners*).
+2. **Open the exact reading link** in a browser and confirm the text actually loads and can be read. Never guess a URL.
+3. Find the book's `ch` (chunk number: `0` is `books-001.json`, `1` is `books-002.json`, etc.) and `i` (item position) in `data/index.json`.
+4. Open that `data/books-NNN.json` file and add `"readUrl"` pointing to the verified reading page. If the story sits inside a collection, also add `"readLabel"` (for example `"readLabel": "Read in Dubliners"`); otherwise omit `readLabel` so the button says **Read now**.
+5. In `data/index.json`, add `"r": 1` to the matching row so the **Readable** filter and List view marker include the book.
+6. Check JSON validity, commit, and push to `main`.
+
 ## Correcting a book
 
 1. Find the book in `data/index.json` by searching for its title. Note its `ch` (chunk number: `0` is `books-001.json`, `1` is `books-002.json`, etc.) and `i` (item position).
-2. Open that `data/books-NNN.json` file and update the fields you need (for example `year`, `place`, `lat`, `lng`, `sourceUrl`, `description`, or `verified: true`).
-3. If you changed `title`, `originalTitle`, `author`, `year`, `type`, `language`, `continent`, `country`, `state`, `place`, `lat`, `lng`, `precision`, or `illustrative`, update the matching row in `data/index.json` too. Keep its `s` (slug) unchanged if you want old shared links to keep working.
+2. Open that `data/books-NNN.json` file and update the fields you need (for example `year`, `place`, `lat`, `lng`, `sourceUrl`, `description`, `readUrl`, `readLabel`, or `verified: true`).
+3. If you changed `title`, `originalTitle`, `author`, `year`, `type`, `language`, `continent`, `country`, `state`, `place`, `lat`, `lng`, `precision`, `illustrative`, or added/removed `readUrl` (`r`), update the matching row in `data/index.json` too. Keep its `s` (slug) unchanged if you want old shared links to keep working.
 
 ## Removing a book
 

@@ -61,6 +61,7 @@
       language: "",
       state: "",
       year: "",
+      readable: false,
       author: "",
     },
   };
@@ -1014,7 +1015,7 @@
   }
 
   function bookMatchesFilters(book) {
-    const { query, type, continent, language, state: stateFilter, year, author } = state.filters;
+    const { query, type, continent, language, state: stateFilter, year, readable, author } = state.filters;
 
     if (query) {
       const haystack = `${book.title || ""} ${book.originalTitle || ""} ${book.author || ""} ${book.place || ""}`.toLowerCase();
@@ -1026,6 +1027,7 @@
     if (language && String(book.language || "").trim() !== language) return false;
     if (stateFilter && String(book.state || "").trim() !== stateFilter) return false;
     if (author && String(book.author || "").trim() !== author) return false;
+    if (readable && !book.readable && !book.readUrl) return false;
 
     if (year) {
       const bucket = YEAR_BUCKETS.find((b) => b.id === year);
@@ -1037,8 +1039,8 @@
   }
 
   function countActiveDropdownFilters() {
-    const { type, continent, language, state: stateFilter, year } = state.filters;
-    return [type, continent, language, stateFilter, year].filter(Boolean).length;
+    const { type, continent, language, state: stateFilter, year, readable } = state.filters;
+    return [type, continent, language, stateFilter, year, readable].filter(Boolean).length;
   }
 
   function getSortedFilteredIndices() {
@@ -1160,6 +1162,13 @@
       titleBtn.textContent = book.title || "Untitled";
       titleBtn.addEventListener("click", () => selectBook(idx, { pan: false }));
       tdTitle.appendChild(titleBtn);
+
+      if (book.readable || book.readUrl) {
+        const readBadge = document.createElement("span");
+        readBadge.className = "list-readable-badge";
+        readBadge.textContent = "Readable";
+        tdTitle.appendChild(readBadge);
+      }
 
       const origTitle = typeof book.originalTitle === "string" ? book.originalTitle.trim() : "";
       if (origTitle && origTitle.toLowerCase() !== String(book.title || "").trim().toLowerCase()) {
@@ -1347,6 +1356,7 @@
       language: "",
       state: "",
       year: "",
+      readable: false,
       author: "",
     };
 
@@ -1362,6 +1372,8 @@
       const el = document.getElementById(id);
       if (el) el.value = "";
     });
+    const readableEl = document.getElementById("filter-readable");
+    if (readableEl) readableEl.checked = false;
   }
 
   function clearAllFilters() {
@@ -1705,6 +1717,34 @@
     }
   }
 
+  function applyReadLink(rawUrlValue, rawLabelValue) {
+    const wrap = document.getElementById("panel-read-wrap");
+    const link = document.getElementById("panel-read-link");
+    if (!wrap || !link) return;
+    const rawUrl = typeof rawUrlValue === "string" ? rawUrlValue.trim() : "";
+    let safeUrl = "";
+    if (rawUrl) {
+      try {
+        const parsed = new URL(rawUrl);
+        if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+          safeUrl = parsed.href;
+        }
+      } catch (_) {
+        safeUrl = "";
+      }
+    }
+    if (safeUrl) {
+      const customLabel = typeof rawLabelValue === "string" ? rawLabelValue.trim() : "";
+      link.href = safeUrl;
+      link.textContent = customLabel || "Read now";
+      wrap.hidden = false;
+    } else {
+      link.removeAttribute("href");
+      link.textContent = "Read now";
+      wrap.hidden = true;
+    }
+  }
+
   function renderBookDetails(book, isLoading, failed) {
     const verifiedStamp = document.getElementById("panel-verified");
     const descEl = document.getElementById("panel-description");
@@ -1717,6 +1757,7 @@
     if (isLoading) {
       if (verifiedStamp) verifiedStamp.hidden = true;
       if (detailErrEl) detailErrEl.hidden = true;
+      applyReadLink("", "");
       if (descEl) {
         descEl.textContent = "Loading details…";
         descEl.hidden = false;
@@ -1739,6 +1780,7 @@
         verifiedStamp.textContent = "Unverified";
         verifiedStamp.hidden = false;
       }
+      applyReadLink("", "");
       if (descEl) {
         descEl.textContent = "";
         descEl.hidden = true;
@@ -1749,6 +1791,8 @@
 
     if (detailErrEl) detailErrEl.hidden = true;
     if (descEl) descEl.hidden = false;
+
+    applyReadLink(book.readUrl, book.readLabel);
 
     const precisionNoteEl = document.getElementById("panel-precision-note");
     if (precisionNoteEl) {
@@ -2130,6 +2174,12 @@
       applyFilters({ fit: true });
     });
 
+    document.getElementById("filter-readable").addEventListener("change", (evt) => {
+      if (state.routeVisible) setRouteVisible(false);
+      state.filters.readable = Boolean(evt.target.checked);
+      applyFilters({ fit: true });
+    });
+
     document.getElementById("author-filter-clear").addEventListener("click", clearAuthorFilter);
 
     document.getElementById("view-map-btn").addEventListener("click", () => {
@@ -2371,9 +2421,12 @@
         lng: row.lng,
         precision: row.pr || "approximate",
         illustrative: Boolean(row.il),
+        readable: Boolean(row.r),
         description: "",
         sourceUrl: "",
         translationSourceUrl: "",
+        readUrl: "",
+        readLabel: "",
         verified: false,
         myNote: "",
       }));

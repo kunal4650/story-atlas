@@ -399,12 +399,47 @@ select {
   color: var(--ink);
   font-size: 0.81rem;
   cursor: pointer;
-  max-width: 148px;
+  max-width: 136px;
 }
 
 .filter-select:focus {
   outline: none;
   border-color: var(--sea);
+}
+
+.filter-group-check {
+  flex: 0 0 auto;
+}
+
+.filter-check-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 9px;
+  border: 1.5px solid var(--ink);
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 0.81rem;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.filter-check-label:hover {
+  background: var(--yellow);
+}
+
+.filter-check-label:has(.filter-checkbox:checked) {
+  background: var(--yellow);
+}
+
+.filter-checkbox {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--sea);
+  cursor: pointer;
 }
 
 .clear-filters-btn {
@@ -613,6 +648,21 @@ select {
   font-size: 0.8rem;
   font-style: italic;
   color: var(--ink-muted);
+}
+
+.list-readable-badge {
+  display: inline-block;
+  margin-left: 7px;
+  padding: 0 5px;
+  background: var(--yellow);
+  color: var(--ink);
+  border: 1px solid var(--ink);
+  font-family: var(--font-ui);
+  font-size: 0.68rem;
+  font-weight: 700;
+  line-height: 1.45;
+  vertical-align: middle;
+  white-space: nowrap;
 }
 
 .author-link-btn {
@@ -1242,6 +1292,37 @@ select {
   color: var(--ink);
 }
 
+.book-read-action {
+  margin: 12px 0 0;
+}
+
+.book-read-action[hidden] {
+  display: none;
+}
+
+.read-now-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 6px 14px;
+  border: 1.5px solid var(--ink);
+  box-shadow: 2px 2px 0 var(--ink);
+  background: var(--sea);
+  color: var(--paper);
+  font-family: var(--font-ui);
+  font-size: 0.86rem;
+  font-weight: 700;
+  line-height: 1.2;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.read-now-btn:hover {
+  background: var(--yellow);
+  color: var(--ink);
+}
+
 .book-description {
   margin: 0 0 22px;
   font-family: var(--font-reading);
@@ -1757,6 +1838,10 @@ select {
     gap: 2px;
   }
 
+  .filter-group-check {
+    align-self: end;
+  }
+
   .filter-label {
     font-size: 0.72rem;
   }
@@ -2059,6 +2144,16 @@ select {
 
   .book-author {
     font-size: 0.96rem;
+  }
+
+  .book-read-action {
+    margin-top: 8px;
+  }
+
+  .read-now-btn {
+    min-height: 34px;
+    padding: 5px 12px;
+    font-size: 0.82rem;
   }
 
   .book-description {

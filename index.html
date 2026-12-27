@@ -29,7 +29,7 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" crossorigin="">
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" crossorigin="">
 
-  <link rel="stylesheet" href="styles.css?v=6">
+  <link rel="stylesheet" href="styles.css?v=7">
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to main content</a>
@@ -140,6 +140,13 @@
           <select id="filter-year" class="filter-select">
             <option value="">All years</option>
           </select>
+        </div>
+
+        <div class="filter-group filter-group-check">
+          <label for="filter-readable" class="filter-check-label">
+            <input type="checkbox" id="filter-readable" class="filter-checkbox">
+            <span>Readable</span>
+          </label>
         </div>
 
         <button type="button" id="clear-filters-btn" class="clear-filters-btn" hidden>
@@ -312,6 +319,14 @@
             <p class="book-author">
               <button type="button" id="panel-author" class="author-link-btn"></button>
             </p>
+            <p class="book-read-action" id="panel-read-wrap" hidden>
+              <a
+                id="panel-read-link"
+                class="read-now-btn"
+                target="_blank"
+                rel="noopener noreferrer"
+              >Read now</a>
+            </p>
           </header>
 
           <p class="book-description" id="panel-description"></p>
@@ -408,6 +423,6 @@
   <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js" crossorigin=""></script>
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js" crossorigin=""></script>
   <script src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.0.22/leaflet-maplibre-gl.js" crossorigin=""></script>
-  <script src="app.js?v=6"></script>
+  <script src="app.js?v=7"></script>
 </body>
 </html>
